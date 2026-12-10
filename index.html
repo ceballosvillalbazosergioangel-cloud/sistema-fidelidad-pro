@@ -988,7 +988,7 @@ async function renderPortal(slug){
 
   var h='<div class="hero"><h2 style="color:'+b.color+'">'+esc(b.nombre)+'</h2><p>Portal de '+esc(b.dueno)+' · Plan '+PLANS[b.plan].name+' ('+money(PLANS[b.plan].price)+'/mes) · '+estadoPill(b)+' &nbsp;Regla: <b>'+b.regla+' sellos = '+esc(b.premio)+'</b></p>'
     + '<div class="flow"><span><b>RUTA</b> '+esc(fullUrl(portalRoute(b)))+'</span><span><b>ACCESO</b> '+b.acceso+'</span><span><b>TARJETAS</b> '+esc(fullUrl(cardsRoute(b)))+'</span></div>'
-    + '<div class="authrow" style="margin-top:14px"><span class="note">Sesión: <b>' + esc(currentUser.email || "") + '</b></span><button class="btn small" id="btnLogout">Cerrar sesión</button></div></div>';
+    + '<div class="authrow" style="margin-top:14px"><button class="btn small" id="btnLogout">Cerrar sesión</button></div></div>';
 
   if(b.estado!=="activo") h+='<div class="alert red" style="margin-top:14px"><b>Servicio '+b.estado+'.</b> El dueño del sistema debe reactivarlo desde el módulo 01 para seguir sellando.</div>';
 
