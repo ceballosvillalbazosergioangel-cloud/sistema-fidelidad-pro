@@ -271,7 +271,9 @@ async function resolveRole(){
   return myRole;
 }
 function getRole(){ return myRole; }
-/* Dibuja la navegación 01/02/03 según el rol. El público no ve pestañas. */
+/* Dibuja la navegación 01/02/03 según el rol. Solo el dueño ve pestañas:
+   el barbero tiene un solo módulo y el público ninguno, así que en ambos
+   casos la barra se oculta por completo. */
 function renderNav(mod){
   var nav = document.getElementById("modNav"); if(!nav) return;
   if(myRole === "owner"){
@@ -280,9 +282,8 @@ function renderNav(mod){
       + '<a href="#/portal" data-mod="portal"><span class="n">02</span> Portal del barbero</a>'
       + '<a href="#/tarjeta" data-mod="tarjeta"><span class="n">03</span> Tarjetas</a>';
   } else if(myRole === "barber"){
-    nav.style.display = "";
-    var href = mySlug ? "#/portal/" + mySlug : "#/portal";
-    nav.innerHTML = '<a href="' + href + '" data-mod="portal"><span class="n">02</span> Mi portal</a>';
+    nav.style.display = "none";
+    nav.innerHTML = "";
   } else {
     nav.style.display = "none";
     nav.innerHTML = "";
@@ -454,10 +455,20 @@ async function createClientDoc(slug, c){
 async function updateClient(slug, cod, patch){
   await updateDoc(doc(db, "barbershops", slug, "customers", cod), patch);
 }
+/* Borra una barbería con todo lo suyo: sus clientes y el registro que
+   liga al barbero con ella (barberAccounts/{barberUid}).
+   NOTA: el usuario de Auth del barbero NO se puede borrar desde la app
+   web: el SDK de cliente no permite borrar la cuenta de otro usuario.
+   Ese usuario queda huérfano y el dueño debe borrarlo a mano en la
+   consola de Firebase (Authentication → Usuarios). */
 async function deleteShopCascade(slug){
+  var shop = await getDoc(doc(db, "barbershops", slug));
   var batch = writeBatch(db);
   var cs = await getDocs(collection(db, "barbershops", slug, "customers"));
   cs.docs.forEach(function(d){ batch.delete(d.ref); });
+  if(shop.exists() && shop.data().barberUid){
+    batch.delete(doc(db, "barberAccounts", shop.data().barberUid));
+  }
   batch.delete(doc(db, "barbershops", slug));
   await batch.commit();
 }
@@ -722,6 +733,7 @@ async function renderAdmin(){
       + (b.estado==="activo"
           ? '<button class="btn small" data-estado="suspendido" data-slug="'+b.slug+'">Suspender servicio</button><button class="btn small danger" data-estado="cancelado" data-slug="'+b.slug+'">Cancelar servicio</button>'
           : '<button class="btn small brass" data-estado="activo" data-slug="'+b.slug+'">Activar servicio</button>')
+      + '<button class="btn small danger" data-delshop="'+b.slug+'">Eliminar barbería</button>'
       + '</div>'
       /* --- Acceso del barbero --- */
       + '<div class="links-box" style="margin-top:12px"><div class="row"><span class="lab">Acceso del barbero</span></div>'
@@ -791,6 +803,14 @@ function bindAdmin(){
     btn.addEventListener("click", async function(){
       var b=shopBySlug(btn.getAttribute("data-slug")); if(!b) return;
       try { await updateShop(b.slug, {estado: btn.getAttribute("data-estado")}); toast(b.nombre+": servicio "+btn.getAttribute("data-estado")); renderAdmin(); }
+      catch(err){ toast(errMsg(err)); }
+    });
+  });
+  document.querySelectorAll("[data-delshop]").forEach(function(btn){
+    btn.addEventListener("click", async function(){
+      var b=shopBySlug(btn.getAttribute("data-delshop")); if(!b) return;
+      if(!confirm("¿Eliminar la barbería \""+b.nombre+"\" con todos sus clientes? Esta acción no se puede deshacer.")) return;
+      try { await deleteShopCascade(b.slug); toast("Barbería "+b.nombre+" eliminada"); renderAdmin(); }
       catch(err){ toast(errMsg(err)); }
     });
   });
@@ -973,6 +993,7 @@ function clientListHTML(b,q){
       + (c.sellos>=b.regla ? '<button class="btn small brass" data-redeem="'+c.codigo+'" '+(b.estado!=="activo"?"disabled":"")+'>Canjear premio</button>' : '')
       + '<a class="btn small" href="'+cardRoute(c)+'">Ver su tarjeta</a>'
       + '<button class="btn small" data-copy="'+esc(qrTextCard(c))+'">Copiar su enlace + código</button>'
+      + '<button class="btn small danger" data-delclient="'+c.codigo+'" data-slug="'+b.slug+'">Eliminar</button>'
       + '</div></div></div>';
   });
   return h;
@@ -1124,6 +1145,14 @@ function bindClientButtons(b){
       catch(err){ toast(errMsg(err)); }
     });
   });
+  document.querySelectorAll("[data-delclient]").forEach(function(btn){
+    btn.addEventListener("click", async function(){
+      var c=portalClient(btn.getAttribute("data-delclient")); if(!c) return;
+      if(!confirm("¿Eliminar la tarjeta de \""+c.nombre+"\" ("+c.codigo+")? Esta acción no se puede deshacer.")) return;
+      try { await deleteDoc(doc(db, "barbershops", b.slug, "customers", c.codigo)); toast("Cliente "+c.nombre+" eliminado"); renderPortal(b.slug); }
+      catch(err){ toast(errMsg(err)); }
+    });
+  });
   document.querySelectorAll("#clientList [data-copy]").forEach(function(btn){ btn.addEventListener("click",function(){ copyText(btn.getAttribute("data-copy"),"Enlace y código copiados"); }); });
 }
 
@@ -1167,7 +1196,7 @@ async function renderCardsHome(slug){
       cs.forEach(function(c){
         h2 += '<article class="card"><div class="top"><div><p class="biz-name">'+esc(c.nombre)+'</p><p class="biz-meta mono">'+c.codigo+' · '+esc(c.tel)+'</p></div><span class="pill" style="background:var(--surface2)">'+c.sellos+'/'+b.regla+' sellos</span></div>'
           + stampsHTML(c,b) + clientAlerts(c,b)
-          + '<div class="btn-row"><a class="btn primary small" href="'+cardRoute(c)+'">Abrir mi tarjeta</a><button class="btn small" data-copy="'+esc(qrTextCard(c))+'">Copiar mi enlace + código</button></div></article>';
+          + '<div class="btn-row"><a class="btn primary small" href="'+cardRoute(c)+'">Abrir mi tarjeta</a><button class="btn small" data-copy="'+esc(qrTextCard(c))+'">Copiar mi enlace + código</button><button class="btn small danger" data-delclient="'+c.codigo+'" data-slug="'+b.slug+'" data-nombre="'+esc(c.nombre)+'">Eliminar</button></div></article>';
       });
       h2 += '</div>';
     });
@@ -1220,6 +1249,16 @@ function bindCardsHome(){
     });
   });
   document.querySelectorAll("[data-copy]").forEach(function(btn){ btn.addEventListener("click",function(){ copyText(btn.getAttribute("data-copy"),"Enlace y código copiados"); }); });
+  document.querySelectorAll("[data-delclient]").forEach(function(btn){
+    btn.addEventListener("click", async function(){
+      var slug=btn.getAttribute("data-slug");
+      var cod=btn.getAttribute("data-delclient");
+      var nombre=btn.getAttribute("data-nombre")||cod;
+      if(!confirm("¿Eliminar la tarjeta de \""+nombre+"\" ("+cod+")? Esta acción no se puede deshacer.")) return;
+      try { await deleteDoc(doc(db, "barbershops", slug, "customers", cod)); toast("Tarjeta de "+nombre+" eliminada"); renderCardsHome(); }
+      catch(err){ toast(errMsg(err)); }
+    });
+  });
 }
 async function renderCard(slug, cod){
   var seq = ROUTER_SEQ;
