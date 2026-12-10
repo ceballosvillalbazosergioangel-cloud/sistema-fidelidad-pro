@@ -217,6 +217,7 @@ if (location.hostname === "ceballosvillalbazosergioangel-cloud.github.io") {
 </div>
 
 <script type="module">
+
 /* ============================================================
    Fidelidad Pro — 3 módulos en un mismo sistema
    01 Admin (dueño) · 02 Portal (barbero) · 03 Tarjeta (cliente)
@@ -528,6 +529,12 @@ async function getAllClients(shops){
   }
   return all;
 }
+/* Solicitudes de registro de barberos (las crea el propio barbero,
+   quedan "pendiente" hasta que el dueño las aprueba o las rechaza). */
+async function getSolicitudes(){
+  var snap = await getDocs(collection(db, "solicitudesBarbero"));
+  return snap.docs.map(function(d){ var o = d.data(); o.uid = d.id; return o; });
+}
 async function createShopDoc(b){
   var data = Object.assign({}, b); delete data.slug;
   await setDoc(doc(db, "barbershops", b.slug), data);
@@ -714,7 +721,7 @@ async function myBarberSlug(){
 }
 
 /* ---------- Estado compartido de la vista actual ---------- */
-var SHOPS = [], ALLCLIENTS = [], SHOP = null, CLIENTS = [];
+var SHOPS = [], ALLCLIENTS = [], SHOP = null, CLIENTS = [], SOLICITUDES = [];
 function shopBySlug(slug){ for(var i=0;i<SHOPS.length;i++) if(SHOPS[i].slug===slug) return SHOPS[i]; return null; }
 function clientsOf(slug){ return ALLCLIENTS.filter(function(c){ return c.barberia===slug; }); }
 function exportCSV(slug, shops, clients){
@@ -762,6 +769,7 @@ function renderLogin(kind, slug){
     + '<label class="f">Correo<input required name="email" type="email" placeholder="correo@ejemplo.com" autocomplete="username"></label>'
     + '<label class="f">Contraseña<input required name="password" type="password" placeholder="Tu contraseña" autocomplete="current-password"></label>'
     + '<div class="btn-row"><button class="btn primary" type="submit">Entrar</button></div>'
+    + (kind !== "owner" ? '<p class="note" style="margin-top:10px">¿Eres barbero y aún no tienes tu barbería? <a href="#/registro-barbero">Regístrate aquí</a> y el dueño aprueba tu registro.</p>' : '')
     + '<p class="note" id="loginErr"></p></form>';
   document.getElementById("app").innerHTML = h;
   document.getElementById("formLogin").addEventListener("submit", async function(e){
@@ -783,6 +791,97 @@ function renderLogin(kind, slug){
   });
 }
 
+/* ================= REGISTRO DE BARBEROS (auto-registro) =================
+   El barbero se registra solo con su correo y los datos de su barbería.
+   Su solicitud queda "pendiente" hasta que el dueño la aprueba o la
+   rechaza desde su panel. No se toca el flujo que ya funciona: el login,
+   el portal y las tarjetas siguen exactamente igual. */
+async function renderRegistroBarbero(){
+  var seq = ROUTER_SEQ;
+  if(myRole === "barber" && mySlug){ location.hash = portalRoute({slug: mySlug}); return; }
+  var sol = null;
+  if(currentUser){
+    var s = await getDoc(doc(db, "solicitudesBarbero", currentUser.uid));
+    if(s.exists()){ sol = s.data(); sol.uid = s.id; }
+  }
+  if(seq !== ROUTER_SEQ) return;
+  var h = '<div class="hero"><h2>Registra tu barbería. <em>Empieza hoy.</em></h2>'
+    + '<p>Regístrate con tu correo y los datos de tu barbería. Tu solicitud llega al dueño del sistema: si te aprueba, entras a tu portal con este mismo correo y contraseña. Sin app que descargar.</p></div>';
+  if(sol && sol.estado === "pendiente"){
+    h += '<div class="card" style="max-width:640px;margin:0 auto"><p class="biz-name">Tu solicitud está en revisión</p>'
+      + '<p class="biz-meta">' + esc(sol.nombre) + ' · ' + esc(sol.dueno) + ' · ' + esc(sol.correo) + '</p>'
+      + '<p class="note">El dueño ya recibió tu registro. Cuando te apruebe, entra a tu portal con este correo y tu contraseña.</p>'
+      + '<div class="btn-row"><button class="btn" id="btnLogout">Cerrar sesión</button></div></div>';
+  } else if(sol && sol.estado === "aprobada"){
+    h += '<div class="card" style="max-width:640px;margin:0 auto"><p class="biz-name">¡Tu barbería fue aprobada!</p>'
+      + '<p class="note">Ya puedes entrar a tu portal con este correo y tu contraseña.</p>'
+      + '<div class="btn-row"><a class="btn primary" href="' + (sol.slug ? portalRoute({slug: sol.slug}) : '#/portal') + '">Ir a mi portal</a><button class="btn" id="btnLogout">Cerrar sesión</button></div></div>';
+  } else if(sol && sol.estado === "rechazada"){
+    h += '<div class="card" style="max-width:640px;margin:0 auto"><p class="biz-name">Tu solicitud no fue aprobada</p>'
+      + '<p class="note">El dueño no aprobó este registro. Si crees que fue un error, habla directamente con él.</p>'
+      + '<div class="btn-row"><button class="btn" id="btnLogout">Cerrar sesión</button></div></div>';
+  } else {
+    h += '<form class="card" id="formRegBarbero" style="max-width:640px;margin:0 auto"><div class="form-grid c2">'
+      + '<label class="f">Nombre de tu barbería<input required name="nombre" placeholder="Ej. Barbería Los Reyes"></label>'
+      + '<label class="f">Dueño / encargado<input required name="dueno" placeholder="Nombre completo"></label>'
+      + '<label class="f">Teléfono / WhatsApp<input name="tel" placeholder="55 0000 0000"></label>'
+      + '<label class="f">Tu correo<input required name="correo" type="email" placeholder="correo@barberia.mx"' + (currentUser ? ' value="' + esc(currentUser.email || "") + '" readonly' : '') + '></label>'
+      + (currentUser ? '' : '<label class="f">Contraseña (mín. 6 caracteres)<input required name="password" type="password" minlength="6" placeholder="••••••••"></label>')
+      + '<label class="f">Plan<select name="plan"><option value="prueba">Prueba — 14 días gratis</option><option value="lanzamiento">Lanzamiento — $199/mes</option><option value="basico" selected>Básico — $299/mes</option><option value="pro">Pro — $499/mes</option></select></label>'
+      + '<label class="f">Sellos para el premio<input name="regla" type="number" min="4" max="15" value="10"></label>'
+      + '<label class="f">Premio<input name="premio" value="1 corte gratis"></label>'
+      + '<label class="f">Color de tu marca<input name="color" type="color" value="#a97e12"></label>'
+      + '</div><div class="btn-row"><button class="btn primary" type="submit">Enviar mi registro</button></div>'
+      + '<p class="note" id="regErr"></p></form>';
+  }
+  document.getElementById("app").innerHTML = h;
+  var lo = document.getElementById("btnLogout");
+  if(lo) lo.addEventListener("click", logout);
+  var f = document.getElementById("formRegBarbero");
+  if(!f) return;
+  f.addEventListener("submit", async function(e){
+    e.preventDefault();
+    var d = new FormData(f);
+    var errEl = document.getElementById("regErr");
+    var nombre = (d.get("nombre")||"").toString().trim();
+    var dueno = (d.get("dueno")||"").toString().trim();
+    var tel = (d.get("tel")||"").toString().trim();
+    var correo = (d.get("correo")||"").toString().trim().toLowerCase();
+    var password = (d.get("password")||"").toString();
+    var plan = (d.get("plan")||"basico").toString();
+    var regla = Math.max(4, Math.min(15, parseInt(d.get("regla"), 10) || 10));
+    var premio = (d.get("premio")||"1 corte gratis").toString();
+    var color = (d.get("color")||"#a97e12").toString();
+    if(!nombre || !dueno){ errEl.textContent = "Escribe el nombre de tu barbería y el del encargado."; return; }
+    if(!validEmail(correo)){ errEl.textContent = "Escribe un correo válido."; return; }
+    try {
+      var uid = currentUser ? currentUser.uid : null;
+      if(!uid){
+        if(password.length < 6){ errEl.textContent = "La contraseña necesita mínimo 6 caracteres."; return; }
+        try {
+          var cred = await createUserWithEmailAndPassword(auth, correo, password);
+          uid = cred.user.uid;
+        } catch(err2){
+          if(err2 && err2.code === "auth/email-already-in-use"){
+            var cred2 = await signInWithEmailAndPassword(auth, correo, password);
+            uid = cred2.user.uid;
+          } else throw err2;
+        }
+      }
+      var old = await getDoc(doc(db, "solicitudesBarbero", uid));
+      if(old.exists() && old.data().estado === "pendiente"){ toast("Ya tienes una solicitud en revisión"); router(); return; }
+      if(old.exists() && old.data().estado === "aprobada"){ toast("Tu barbería ya fue aprobada"); router(); return; }
+      await setDoc(doc(db, "solicitudesBarbero", uid), {
+        nombre: nombre, dueno: dueno, tel: tel, correo: correo, plan: plan,
+        regla: regla, premio: premio, color: color, estado: "pendiente",
+        createdAt: serverTimestamp()
+      });
+      toast("Solicitud enviada: el dueño la revisará");
+      router();
+    } catch(err){ errEl.textContent = errMsg(err); }
+  });
+}
+
 /* ================= MÓDULO 01 · PANEL DEL DUEÑO ================= */
 async function renderAdmin(){
   var seq = ROUTER_SEQ;
@@ -797,6 +896,8 @@ async function renderAdmin(){
   SHOPS = await listShops();
   if(seq !== ROUTER_SEQ) return;
   ALLCLIENTS = await getAllClients(SHOPS);
+  if(seq !== ROUTER_SEQ) return;
+  SOLICITUDES = await getSolicitudes();
   if(seq !== ROUTER_SEQ) return;
   var hasDemo = SHOPS.some(function(b){ return b.demo; });
 
@@ -819,6 +920,27 @@ async function renderAdmin(){
     + '<div class="kpi"><div class="lab">Clientes finales</div><div class="val">'+totalClientes+'</div><div class="sub">En las bases de datos de tus barberías</div></div>'
     + '<div class="kpi"><div class="lab">Atención</div><div class="val">'+(premios+riesgo)+'</div><div class="sub">'+premios+' premios por canjear · '+riesgo+' en riesgo (+28 días)</div></div>'
     + '</div>';
+
+  /* --- Solicitudes de registro de barberos --- */
+  var pendientes = SOLICITUDES.filter(function(s){ return s.estado === "pendiente"; });
+  var regUrl = fullUrl("#/registro-barbero");
+  h += '<div class="sec-head"><h3>Solicitudes de barberos' + (pendientes.length ? ' <span class="pill" style="background:var(--brass);color:#fff">' + pendientes.length + ' pendiente' + (pendientes.length > 1 ? 's' : '') + '</span>' : '') + '</h3><p>Los barberos se registran solos con tu liga; tú solo aceptas o cancelas</p></div>'
+    + '<div class="card"><div class="btn-row" style="margin-top:0"><button class="btn primary small" data-copy="' + esc(regUrl) + '">Copiar liga de registro para barberos</button><span class="mono">' + esc(regUrl) + '</span></div>'
+    + '<p class="note" style="margin-top:10px">Manda esta liga solo a los barberos que tú quieras. Si llega alguien que no invitaste, cancela su solicitud y no tendrá el sistema.</p>';
+  if(!SOLICITUDES.length) h += '<div class="empty">Todavía no hay solicitudes de registro.</div>';
+  SOLICITUDES.forEach(function(s){
+    h += '<div class="client"><div class="avatar" style="background:' + esc(s.color || "#a97e12") + '">' + initials(s.nombre) + '</div><div class="info">'
+      + '<span class="nm">' + esc(s.nombre) + '</span> <span class="pill" style="background:var(--surface2)">' + (s.estado === "pendiente" ? "Pendiente" : s.estado === "aprobada" ? "Aprobada" : "Rechazada") + '</span>'
+      + '<div class="dt">' + esc(s.dueno) + ' · ' + esc(s.tel) + ' · ' + esc(s.correo) + ' · ' + PLANS[s.plan].name + ' · ' + s.regla + ' sellos = ' + esc(s.premio) + '</div>'
+      + '<div class="btn-row" style="margin-top:8px">'
+      + (s.estado === "pendiente"
+          ? '<button class="btn small brass" data-accept="' + s.uid + '">Aceptar y crear su barbería</button><button class="btn small danger" data-reject="' + s.uid + '">Cancelar solicitud</button>'
+          : s.estado === "aprobada" && s.slug
+            ? '<a class="btn small" href="' + portalRoute({slug: s.slug}) + '">Ir a su portal</a>'
+            : '<button class="btn small danger" data-delsol="' + s.uid + '">Eliminar solicitud</button>')
+      + '</div></div></div>';
+  });
+  h += '</div>';
 
   /* --- Alta de barbería --- */
   h += '<div class="sec-head"><h3>Dar de alta una barbería</h3><p>Al guardar, se generan su portal y sus tarjetas</p></div>'
@@ -977,6 +1099,43 @@ function bindAdmin(){
   document.querySelectorAll("[data-resetpw]").forEach(function(btn){
     btn.addEventListener("click", async function(){
       try { await resetBarberPassword(btn.getAttribute("data-resetpw")); toast("Correo de restablecimiento enviado a "+btn.getAttribute("data-resetpw")); }
+      catch(err){ toast(errMsg(err)); }
+    });
+  });
+  /* --- Solicitudes de barberos: aceptar / cancelar / eliminar --- */
+  document.querySelectorAll("[data-accept]").forEach(function(btn){
+    btn.addEventListener("click", async function(){
+      var s = null;
+      for(var i=0;i<SOLICITUDES.length;i++) if(SOLICITUDES[i].uid === btn.getAttribute("data-accept")) s = SOLICITUDES[i];
+      if(!s) return;
+      try {
+        var slug = slugify(s.nombre), base = slug, n = 2;
+        while(await getShop(slug)){ slug = base + "-" + (n++); }
+        var b = { nombre: s.nombre, dueno: s.dueno, tel: s.tel, correo: s.correo,
+          plan: s.plan, estado: "activo", proximoPago: "Por definir",
+          slug: slug, acceso: code((s.nombre.replace(/[^A-Za-z]/g,"").slice(0,3).toUpperCase()||"BAR")), color: s.color,
+          regla: s.regla, premio: s.premio,
+          servicios: [{id: svcId(), nombre: "Corte clásico", precio: 190}],
+          barberUid: s.uid, barberEmail: s.correo, demo: false, createdAt: serverTimestamp(),
+          trialEndsAt: s.plan === "prueba" ? Timestamp.fromDate(new Date(Date.now()+14*24*60*60*1000)) : null };
+        await createShopDoc(b);
+        await setDoc(doc(db, "barberAccounts", s.uid), {slug: slug, email: s.correo, createdAt: serverTimestamp()});
+        await updateDoc(doc(db, "solicitudesBarbero", s.uid), {estado: "aprobada", slug: slug});
+        toast("Barbería aprobada: " + s.nombre + " ya tiene portal");
+        renderAdmin();
+      } catch(err){ toast(errMsg(err)); }
+    });
+  });
+  document.querySelectorAll("[data-reject]").forEach(function(btn){
+    btn.addEventListener("click", async function(){
+      try { await updateDoc(doc(db, "solicitudesBarbero", btn.getAttribute("data-reject")), {estado: "rechazada"}); toast("Solicitud rechazada"); renderAdmin(); }
+      catch(err){ toast(errMsg(err)); }
+    });
+  });
+  document.querySelectorAll("[data-delsol]").forEach(function(btn){
+    btn.addEventListener("click", async function(){
+      if(!await askConfirm("Eliminar solicitud", "¿Eliminar esta solicitud rechazada? El barbero podrá volver a registrarse.")) return;
+      try { await deleteDoc(doc(db, "solicitudesBarbero", btn.getAttribute("data-delsol"))); toast("Solicitud eliminada"); renderAdmin(); }
       catch(err){ toast(errMsg(err)); }
     });
   });
@@ -1550,6 +1709,7 @@ async function router(){
       }
       await renderAdmin();
     }
+    else if(mod==="registro-barbero"){ await renderRegistroBarbero(); }
     else if(mod==="portal"){ if(parts[1]) await renderPortal(parts[1]); else await renderPortalHome(); }
     else if(mod==="tarjeta"){ if(parts[1] && parts[2]) await renderCard(parts[1],parts[2]); else if(parts[1]) await renderCardsHome(parts[1]); else await renderCardsHome(); }
     else if(mod==="sellar"){ if(parts[1] && parts[2]) await renderSell(parts[1],parts[2]); else if(parts[1]) await renderCardsHome(parts[1]); else await renderCardsHome(); }
@@ -1562,7 +1722,6 @@ async function router(){
 }
 window.addEventListener("hashchange",router);
 router();
-
 </script>
 </body>
 </html>
