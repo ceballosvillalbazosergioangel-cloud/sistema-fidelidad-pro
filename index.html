@@ -542,6 +542,44 @@ async function createClientDoc(slug, c){
 async function updateClient(slug, cod, patch){
   await updateDoc(doc(db, "barbershops", slug, "customers", cod), patch);
 }
+/* ---------- Correo único por barbería ----------
+   Cada cliente tiene UNA tarjeta por barbería, identificada por su correo.
+   Mapeo: barbershops/{slug}/emails/{correoNormalizado} → {codigo, email}.
+   El correo se normaliza (trim + minúsculas) para que no haya duplicados
+   por mayúsculas o espacios. */
+function normEmail(e){ return (e || "").toString().trim().toLowerCase(); }
+function validEmail(e){ return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e || ""); }
+async function getEmailMapping(slug, email){
+  var m = await getDoc(doc(db, "barbershops", slug, "emails", email));
+  if(!m.exists()) return null;
+  return m.data();
+}
+/* Alta de cliente con correo único: crea la tarjeta y su mapeo en un solo
+   batch atómico. Si el correo ya tiene tarjeta, devuelve la existente
+   sin crear nada (sin duplicados). */
+async function registerClient(slug, c){
+  var email = normEmail(c.email);
+  var m = await getEmailMapping(slug, email);
+  if(m){
+    var existing = await getClient(slug, m.codigo);
+    return {duplicado: true, cliente: existing, codigo: m.codigo};
+  }
+  var batch = writeBatch(db);
+  var data = Object.assign({}, c); delete data.codigo; delete data.barberia;
+  batch.set(doc(db, "barbershops", slug, "customers", c.codigo), data);
+  batch.set(doc(db, "barbershops", slug, "emails", email), {codigo: c.codigo, email: email, createdAt: serverTimestamp()});
+  await batch.commit();
+  return {duplicado: false, cliente: c, codigo: c.codigo};
+}
+/* Borra un cliente y su mapeo de correo (si tiene). Los clientes viejos
+   sin correo no tienen mapeo: no se intenta borrar nada. */
+async function deleteClientDoc(slug, cod){
+  var c = await getClient(slug, cod);
+  var batch = writeBatch(db);
+  batch.delete(doc(db, "barbershops", slug, "customers", cod));
+  if(c && c.email){ batch.delete(doc(db, "barbershops", slug, "emails", normEmail(c.email))); }
+  await batch.commit();
+}
 /* Borra una barbería con todo lo suyo: sus clientes y el registro que
    liga al barbero con ella (barberAccounts/{barberUid}).
    NOTA: el usuario de Auth del barbero NO se puede borrar desde la app
@@ -553,6 +591,8 @@ async function deleteShopCascade(slug){
   var batch = writeBatch(db);
   var cs = await getDocs(collection(db, "barbershops", slug, "customers"));
   cs.docs.forEach(function(d){ batch.delete(d.ref); });
+  var em = await getDocs(collection(db, "barbershops", slug, "emails"));
+  em.docs.forEach(function(d){ batch.delete(d.ref); });
   if(shop.exists() && shop.data().barberUid){
     batch.delete(doc(db, "barberAccounts", shop.data().barberUid));
   }
@@ -587,12 +627,12 @@ function demoSeedData(){
       servicios:[ {id:"svc-31",nombre:"Corte urbano",precio:200},{id:"svc-32",nombre:"Corte + diseño",precio:260} ]}
   ];
   var clients = [
-    {barberia:"navaja-co",nombre:"Marco Torres",tel:"55 9012 3345",codigo:"MRC-7741",sellos:9,visitas:14,dias:6,historial:[{fecha:"02 dic 2026",texto:"Sello normal · Fade"},{fecha:"18 nov 2026",texto:"Sello doble · trajo a un amigo"},{fecha:"04 nov 2026",texto:"Sello normal · Corte clásico"}]},
-    {barberia:"navaja-co",nombre:"Luis Herrera",tel:"55 8820 1190",codigo:"LHS-2210",sellos:10,visitas:11,dias:3,historial:[{fecha:"07 dic 2026",texto:"Sello normal · Corte + barba"},{fecha:"21 nov 2026",texto:"Sello normal · Fade"}]},
-    {barberia:"navaja-co",nombre:"Jorge Medina",tel:"55 7714 9023",codigo:"JMD-9034",sellos:4,visitas:4,dias:34,historial:[{fecha:"06 nov 2026",texto:"Sello normal · Corte clásico"}]},
-    {barberia:"navaja-co",nombre:"Carlos Ruiz",tel:"55 6630 8817",codigo:"CRZ-4518",sellos:6,visitas:9,dias:12,historial:[{fecha:"28 nov 2026",texto:"Sello normal · Fade"},{fecha:"31 oct 2026",texto:"Canjeó su corte gratis"}]},
-    {barberia:"barberia-el-faro",nombre:"Pedro Navarro",tel:"33 5521 0098",codigo:"PNV-6112",sellos:7,visitas:7,dias:9,historial:[{fecha:"01 dic 2026",texto:"Sello normal · Corte clásico"}]},
-    {barberia:"barberia-el-faro",nombre:"Iván Camacho",tel:"33 4409 2216",codigo:"ICM-3387",sellos:2,visitas:2,dias:41,historial:[{fecha:"30 oct 2026",texto:"Sello normal · Fade"}]}
+    {barberia:"navaja-co",nombre:"Marco Torres",email:"marco.torres@demo.local",tel:"55 9012 3345",codigo:"MRC-7741",sellos:9,visitas:14,dias:6,historial:[{fecha:"02 dic 2026",texto:"Sello normal · Fade"},{fecha:"18 nov 2026",texto:"Sello doble · trajo a un amigo"},{fecha:"04 nov 2026",texto:"Sello normal · Corte clásico"}]},
+    {barberia:"navaja-co",nombre:"Luis Herrera",email:"luis.herrera@demo.local",tel:"55 8820 1190",codigo:"LHS-2210",sellos:10,visitas:11,dias:3,historial:[{fecha:"07 dic 2026",texto:"Sello normal · Corte + barba"},{fecha:"21 nov 2026",texto:"Sello normal · Fade"}]},
+    {barberia:"navaja-co",nombre:"Jorge Medina",email:"jorge.medina@demo.local",tel:"55 7714 9023",codigo:"JMD-9034",sellos:4,visitas:4,dias:34,historial:[{fecha:"06 nov 2026",texto:"Sello normal · Corte clásico"}]},
+    {barberia:"navaja-co",nombre:"Carlos Ruiz",email:"carlos.ruiz@demo.local",tel:"55 6630 8817",codigo:"CRZ-4518",sellos:6,visitas:9,dias:12,historial:[{fecha:"28 nov 2026",texto:"Sello normal · Fade"},{fecha:"31 oct 2026",texto:"Canjeó su corte gratis"}]},
+    {barberia:"barberia-el-faro",nombre:"Pedro Navarro",email:"pedro.navarro@demo.local",tel:"33 5521 0098",codigo:"PNV-6112",sellos:7,visitas:7,dias:9,historial:[{fecha:"01 dic 2026",texto:"Sello normal · Corte clásico"}]},
+    {barberia:"barberia-el-faro",nombre:"Iván Camacho",email:"ivan.camacho@demo.local",tel:"33 4409 2216",codigo:"ICM-3387",sellos:2,visitas:2,dias:41,historial:[{fecha:"30 oct 2026",texto:"Sello normal · Fade"}]}
   ];
   return {shops: shops, clients: clients};
 }
@@ -1006,8 +1046,9 @@ async function renderPortal(slug){
 
   /* Alta de cliente */
   h += '<form class="card" id="formClient"><div class="sec-head" style="margin:0"><h3>Dar de alta un cliente</h3></div>'
-    + '<p class="note">Se crea su tarjeta con código único. Entrégale su código: con él abre su tarjeta en el módulo 03.</p>'
+    + '<p class="note">Se crea su tarjeta con código único. Un correo = una tarjeta: si el correo ya tiene tarjeta en tu barbería, se abre la existente sin crear duplicado.</p>'
     + '<label class="f">Nombre del cliente<input required name="nombre" placeholder="Ej. Iván Torres"></label>'
+    + '<label class="f">Correo del cliente<input required type="email" name="email" placeholder="cliente@correo.com" autocomplete="email"></label>'
     + '<label class="f">Teléfono / WhatsApp<input name="tel" placeholder="55 0000 0000"></label>'
     + '<div class="btn-row"><button class="btn primary" type="submit" '+(b.estado!=="activo"?"disabled":"")+'>Crear su tarjeta</button></div></form></div>';
 
@@ -1104,11 +1145,21 @@ function bindPortal(b){
   if(fc) fc.addEventListener("submit", async function(e){
     e.preventDefault();
     var d=new FormData(fc); var nombre=(d.get("nombre")||"").toString().trim(); if(!nombre) return;
+    var email=normEmail(d.get("email"));
+    if(!validEmail(email)){ toast("Escribe un correo válido para dar de alta al cliente."); return; }
     var prefix=(nombre.replace(/[^A-Za-z]/g,"").slice(0,3).toUpperCase()||"CLI");
     var codigo=code(prefix), tries=0;
     while(await getClient(b.slug, codigo)){ codigo=code(prefix); if(++tries>5) break; }
-    var c={barberia:b.slug,nombre:nombre,tel:(d.get("tel")||"").toString(),codigo:codigo,sellos:0,visitas:0,dias:0,historial:[{fecha:"Hoy",texto:"Tarjeta creada"}],createdAt:serverTimestamp()};
-    try { await createClientDoc(b.slug, c); saveMyCard(b.slug, c.codigo); toast("Tarjeta creada para "+nombre+" · Código "+c.codigo); location.hash=cardRoute(c); }
+    var c={barberia:b.slug,nombre:nombre,email:email,tel:(d.get("tel")||"").toString(),codigo:codigo,sellos:0,visitas:0,dias:0,historial:[{fecha:"Hoy",texto:"Tarjeta creada"}],createdAt:serverTimestamp()};
+    try {
+      var r=await registerClient(b.slug, c);
+      if(r.duplicado){
+        if(r.cliente){ toast("Este correo ya tiene una tarjeta"); location.hash=cardRoute(r.cliente); }
+        else { toast("Este correo ya está registrado pero no encontramos su tarjeta."); }
+        return;
+      }
+      saveMyCard(b.slug, c.codigo); toast("Tarjeta creada para "+nombre+" · Código "+c.codigo); location.hash=cardRoute(c);
+    }
     catch(err){ toast(errMsg(err)); }
   });
   var q=document.getElementById("qClients");
@@ -1246,7 +1297,7 @@ function bindClientButtons(b){
     btn.addEventListener("click", async function(){
       var c=portalClient(btn.getAttribute("data-delclient")); if(!c) return;
       if(!await askConfirm("Eliminar tarjeta", "¿Eliminar la tarjeta de \""+c.nombre+"\" ("+c.codigo+")? Esta acción no se puede deshacer.")) return;
-      try { await deleteDoc(doc(db, "barbershops", b.slug, "customers", c.codigo)); toast("Cliente "+c.nombre+" eliminado"); renderPortal(b.slug); }
+      try { await deleteClientDoc(b.slug, c.codigo); toast("Cliente "+c.nombre+" eliminado"); renderPortal(b.slug); }
       catch(err){ toast(errMsg(err)); }
     });
   });
@@ -1274,14 +1325,17 @@ async function renderCardsHome(slug){
         forgetMyCard(slug);
       }
     }
-    var h='<div class="hero"><h2>Tarjetas de <em>'+esc(b.nombre)+'</em></h2><p>Regístrate para crear tu tarjeta de sellos, o busca la que ya tienes con tu código. Sin descargar ninguna app.</p></div>'
+    var h='<div class="hero"><h2>Tarjetas de <em>'+esc(b.nombre)+'</em></h2><p>Regístrate para crear tu tarjeta de sellos, o busca la que ya tienes con tu código o tu correo. Sin descargar ninguna app.</p></div>'
       + '<div class="grid cols2">'
       + '<form class="card" data-newcard="'+b.slug+'"><div class="sec-head" style="margin:0"><h3 style="font-size:1rem">Registrarme y crear mi tarjeta</h3></div>'
-      + '<div class="form-grid c2"><label class="f">Mi nombre<input required name="nombre" placeholder="Nombre completo"></label><label class="f">Mi teléfono<input name="tel" placeholder="55 0000 0000"></label></div>'
+      + '<div class="form-grid c2"><label class="f">Mi nombre<input required name="nombre" placeholder="Nombre completo"></label><label class="f">Mi correo<input required type="email" name="email" placeholder="tu@correo.com" autocomplete="email"></label><label class="f">Mi teléfono<input name="tel" placeholder="55 0000 0000"></label></div>'
       + '<div class="btn-row"><button class="btn primary" type="submit">Crear mi tarjeta</button></div></form>'
       + '<form class="card" data-findcard="'+b.slug+'"><div class="sec-head" style="margin:0"><h3 style="font-size:1rem">Ya tengo mi tarjeta</h3></div>'
       + '<label class="f">Mi código<input required name="codigo" placeholder="Ej. MRC-7741" autocomplete="off"></label>'
       + '<div class="btn-row"><button class="btn" type="submit">Abrir mi tarjeta</button></div><p class="note" id="findErr"></p></form>'
+      + '<form class="card" data-findemail="'+b.slug+'"><div class="sec-head" style="margin:0"><h3 style="font-size:1rem">Entrar con mi correo</h3></div>'
+      + '<label class="f">Mi correo<input required type="email" name="email" placeholder="tu@correo.com" autocomplete="email"></label>'
+      + '<div class="btn-row"><button class="btn" type="submit">Abrir mi tarjeta</button></div><p class="note" id="findEmailErr"></p></form>'
       + '</div>';
     document.getElementById("app").innerHTML=h;
     bindCardsHome();
@@ -1297,7 +1351,7 @@ async function renderCardsHome(slug){
       var cs=clientsOf(b.slug);
       h2 += '<div class="sec-head"><h3 style="color:'+b.color+'">'+esc(b.nombre)+'</h3><p>Ruta: '+esc(fullUrl(cardsRoute(b)))+' · '+cs.length+' tarjetas</p></div>'
         + '<form class="card" data-newcard="'+b.slug+'" style="margin-bottom:12px"><div class="sec-head" style="margin:0"><h3 style="font-size:1rem">Registrarme y crear mi tarjeta</h3></div>'
-        + '<div class="form-grid c2"><label class="f">Mi nombre<input required name="nombre" placeholder="Nombre completo"></label><label class="f">Mi teléfono<input name="tel" placeholder="55 0000 0000"></label></div>'
+        + '<div class="form-grid c2"><label class="f">Mi nombre<input required name="nombre" placeholder="Nombre completo"></label><label class="f">Mi correo<input required type="email" name="email" placeholder="tu@correo.com" autocomplete="email"></label><label class="f">Mi teléfono<input name="tel" placeholder="55 0000 0000"></label></div>'
         + '<div class="btn-row"><button class="btn primary" type="submit">Crear mi tarjeta</button></div></form>'
         + '<div class="grid cols2">';
       if(!cs.length) h2+='<div class="empty">Aún no hay tarjetas en esta barbería.</div>';
@@ -1338,11 +1392,21 @@ function bindCardsHome(){
       var b=await getShop(f.getAttribute("data-newcard"));
       if(!b){ toast("Barbería no encontrada"); return; }
       var d=new FormData(f); var nombre=(d.get("nombre")||"").toString().trim(); if(!nombre) return;
+      var email=normEmail(d.get("email"));
+      if(!validEmail(email)){ toast("Escribe un correo válido para crear tu tarjeta."); return; }
       var prefix=(nombre.replace(/[^A-Za-z]/g,"").slice(0,3).toUpperCase()||"CLI");
       var codigo=code(prefix), tries=0;
       while(await getClient(b.slug, codigo)){ codigo=code(prefix); if(++tries>5) break; }
-      var c={barberia:b.slug,nombre:nombre,tel:(d.get("tel")||"").toString(),codigo:codigo,sellos:0,visitas:0,dias:0,historial:[{fecha:"Hoy",texto:"Tarjeta creada"}],createdAt:serverTimestamp()};
-      try { await createClientDoc(b.slug, c); saveMyCard(b.slug, c.codigo); toast("Tu tarjeta fue creada · Código "+c.codigo); location.hash=cardRoute(c); }
+      var c={barberia:b.slug,nombre:nombre,email:email,tel:(d.get("tel")||"").toString(),codigo:codigo,sellos:0,visitas:0,dias:0,historial:[{fecha:"Hoy",texto:"Tarjeta creada"}],createdAt:serverTimestamp()};
+      try {
+        var r=await registerClient(b.slug, c);
+        if(r.duplicado){
+          if(r.cliente){ saveMyCard(b.slug, r.cliente.codigo); toast("Ya tienes una tarjeta con ese correo"); location.hash=cardRoute(r.cliente); }
+          else { toast("Tu correo ya está registrado pero no encontramos tu tarjeta. Pídele al barbero que te ayude."); }
+          return;
+        }
+        saveMyCard(b.slug, c.codigo); toast("Tu tarjeta fue creada · Código "+c.codigo); location.hash=cardRoute(c);
+      }
       catch(err){ toast(errMsg(err)); }
     });
   });
@@ -1356,6 +1420,21 @@ function bindCardsHome(){
       location.hash=cardRoute(c);
     });
   });
+  document.querySelectorAll("[data-findemail]").forEach(function(f){
+    f.addEventListener("submit", async function(e){
+      e.preventDefault();
+      var slug=f.getAttribute("data-findemail");
+      var email=normEmail((new FormData(f).get("email")||"").toString());
+      var errEl=document.getElementById("findEmailErr");
+      if(!validEmail(email)){ if(errEl) errEl.textContent="Escribe un correo válido."; return; }
+      var m=await getEmailMapping(slug, email).catch(function(){ return null; });
+      if(!m){ if(errEl) errEl.textContent="No encontramos una tarjeta con ese correo. Regístrate."; return; }
+      var c=await getClient(slug, m.codigo).catch(function(){ return null; });
+      if(!c){ if(errEl) errEl.textContent="Tu correo ya está registrado pero no encontramos tu tarjeta. Pídele al barbero que te ayude."; return; }
+      saveMyCard(slug, c.codigo);
+      location.hash=cardRoute(c);
+    });
+  });
   document.querySelectorAll("[data-copy]").forEach(function(btn){ btn.addEventListener("click",function(){ copyText(btn.getAttribute("data-copy"),"Enlace y código copiados"); }); });
   document.querySelectorAll("[data-delclient]").forEach(function(btn){
     btn.addEventListener("click", async function(){
@@ -1363,7 +1442,7 @@ function bindCardsHome(){
       var cod=btn.getAttribute("data-delclient");
       var nombre=btn.getAttribute("data-nombre")||cod;
       if(!await askConfirm("Eliminar tarjeta", "¿Eliminar la tarjeta de \""+nombre+"\" ("+cod+")? Esta acción no se puede deshacer.")) return;
-      try { await deleteDoc(doc(db, "barbershops", slug, "customers", cod)); toast("Tarjeta de "+nombre+" eliminada"); renderCardsHome(); }
+      try { await deleteClientDoc(slug, cod); toast("Tarjeta de "+nombre+" eliminada"); renderCardsHome(); }
       catch(err){ toast(errMsg(err)); }
     });
   });
