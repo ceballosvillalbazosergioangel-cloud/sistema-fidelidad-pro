@@ -140,6 +140,16 @@ input[type="color"]{padding:4px;height:2.75rem}
 /* ---------- Misc ---------- */
 .toast{position:fixed;left:50%;transform:translateX(-50%) translateY(20px);bottom:calc(max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px)) + 18px);background:var(--chip);color:var(--chip-ink);padding:12px 18px;border-radius:12px;font-weight:700;font-size:.88rem;opacity:0;pointer-events:none;transition:.25s;z-index:99;max-width:92vw;text-align:center}
 .toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
+
+/* ---------- Modal de confirmación en página (sustituye al confirm nativo) ---------- */
+.confirm-overlay{position:fixed;inset:0;background:rgba(0,0,0,.65);display:none;align-items:center;justify-content:center;padding:20px;z-index:120}
+.confirm-overlay.show{display:flex}
+.confirm-box{position:relative;background:var(--surface);border:1px solid var(--brass);border-radius:var(--radius);box-shadow:var(--shadow);padding:22px;max-width:420px;width:100%}
+.confirm-box h3{margin:0 28px 8px 0;font-size:1.1rem}
+.confirm-box p{margin:0;color:var(--muted);line-height:1.55;font-size:.9rem}
+.confirm-actions{justify-content:flex-end;margin-top:20px}
+.confirm-x{position:absolute;top:10px;right:10px;width:2.4rem;min-height:2.4rem;border:1px solid var(--line);background:var(--surface2);color:var(--ink);border-radius:8px;font-size:1.1rem;font-weight:700;cursor:pointer}
+.btn.danger-solid{background:var(--red);border-color:var(--red);color:#fff}
 .empty{border:1.5px dashed var(--line);border-radius:var(--radius);padding:28px;text-align:center;color:var(--muted)}
 .svc{display:flex;justify-content:space-between;gap:10px;align-items:center;padding:11px 0;border-top:1px solid var(--line)}
 .svc:first-of-type{border-top:none}
@@ -187,6 +197,17 @@ input[type="color"]{padding:4px;height:2.75rem}
 </header>
 <main class="wrap" id="app"></main>
 <div class="toast" id="toast" role="status"></div>
+<div class="confirm-overlay" id="confirmModal" role="dialog" aria-modal="true" aria-labelledby="confirmTitle">
+  <div class="confirm-box">
+    <button class="confirm-x" id="confirmX" type="button" aria-label="Cerrar">×</button>
+    <h3 id="confirmTitle"></h3>
+    <p id="confirmMsg"></p>
+    <div class="btn-row confirm-actions">
+      <button class="btn" id="confirmCancel" type="button">Cancelar</button>
+      <button class="btn danger-solid" id="confirmOk" type="button">Eliminar</button>
+    </div>
+  </div>
+</div>
 
 <script type="module">
 /* ============================================================
@@ -220,7 +241,7 @@ const firebaseConfig = {
 };
 
 const OWNER_EMAIL = "ceballosvillalbazosergioangel@gmail.com";
-const PUBLIC_URL = "https://ceballosvillalbazosergioangel-cloud.github.io/sistema-fidelidad-pro/";
+const PUBLIC_URL = "https://tarjetas-fidelidad-pro.web.app/";
 const FIREBASE_CONFIGURED = firebaseConfig.apiKey !== "TU_API_KEY"
   && firebaseConfig.projectId !== "TU_PROJECT_ID"
   && firebaseConfig.appId !== "TU_APP_ID";
@@ -319,6 +340,30 @@ function histItem(x){
 
 var toastTimer = null;
 function toast(msg){ var t=document.getElementById("toast"); t.textContent=msg; t.classList.add("show"); clearTimeout(toastTimer); toastTimer=setTimeout(function(){t.classList.remove("show");},2600); }
+
+/* ---------- Modal de confirmación en página (sustituye al confirm nativo) ----------
+   Uso: if(!await askConfirm("Título", "Mensaje con el nombre de lo que se borra.")) return;
+   Devuelve true solo si el usuario pulsa "Eliminar". Cancelar, la X, pulsar
+   fuera del modal o la tecla Escape devuelven false (no se borra nada). */
+var confirmResolve = null;
+function askConfirm(title, msg){
+  return new Promise(function(resolve){
+    if(confirmResolve){ var prev = confirmResolve; confirmResolve = null; prev(false); }
+    confirmResolve = resolve;
+    document.getElementById("confirmTitle").textContent = title;
+    document.getElementById("confirmMsg").textContent = msg;
+    document.getElementById("confirmModal").classList.add("show");
+  });
+}
+function closeConfirm(result){
+  document.getElementById("confirmModal").classList.remove("show");
+  if(confirmResolve){ var r = confirmResolve; confirmResolve = null; r(result); }
+}
+document.getElementById("confirmCancel").addEventListener("click", function(){ closeConfirm(false); });
+document.getElementById("confirmOk").addEventListener("click", function(){ closeConfirm(true); });
+document.getElementById("confirmX").addEventListener("click", function(){ closeConfirm(false); });
+document.getElementById("confirmModal").addEventListener("click", function(e){ if(e.target === this) closeConfirm(false); });
+document.addEventListener("keydown", function(e){ if(e.key === "Escape" && confirmResolve) closeConfirm(false); });
 function errMsg(e){
   var m = (e && (e.code || e.message)) ? String(e.code || e.message) : "Error desconocido";
   if(m.indexOf("auth/user-not-found")>-1 || m.indexOf("auth/wrong-password")>-1 || m.indexOf("auth/invalid-credential")>-1) return "Correo o contraseña incorrectos.";
@@ -809,7 +854,7 @@ function bindAdmin(){
   document.querySelectorAll("[data-delshop]").forEach(function(btn){
     btn.addEventListener("click", async function(){
       var b=shopBySlug(btn.getAttribute("data-delshop")); if(!b) return;
-      if(!confirm("¿Eliminar la barbería \""+b.nombre+"\" con todos sus clientes? Esta acción no se puede deshacer.")) return;
+      if(!await askConfirm("Eliminar barbería", "¿Eliminar la barbería \""+b.nombre+"\" con todos sus clientes? Esta acción no se puede deshacer.")) return;
       try { await deleteShopCascade(b.slug); toast("Barbería "+b.nombre+" eliminada"); renderAdmin(); }
       catch(err){ toast(errMsg(err)); }
     });
@@ -828,7 +873,7 @@ function bindAdmin(){
   });
   document.querySelectorAll("[data-wipe]").forEach(function(btn){
     btn.addEventListener("click", async function(){
-      if(!confirm("¿Borrar TODAS las barberías y clientes de ejemplo y empezar limpio? Esta acción no se puede deshacer.")) return;
+      if(!await askConfirm("Borrar datos de ejemplo", "¿Borrar TODAS las barberías y clientes de ejemplo y empezar limpio? Esta acción no se puede deshacer.")) return;
       try { await wipeDemo(); toast("Datos de ejemplo borrados — empieza con tu barbería"); renderAdmin(); }
       catch(err){ toast(errMsg(err)); }
     });
@@ -1148,7 +1193,7 @@ function bindClientButtons(b){
   document.querySelectorAll("[data-delclient]").forEach(function(btn){
     btn.addEventListener("click", async function(){
       var c=portalClient(btn.getAttribute("data-delclient")); if(!c) return;
-      if(!confirm("¿Eliminar la tarjeta de \""+c.nombre+"\" ("+c.codigo+")? Esta acción no se puede deshacer.")) return;
+      if(!await askConfirm("Eliminar tarjeta", "¿Eliminar la tarjeta de \""+c.nombre+"\" ("+c.codigo+")? Esta acción no se puede deshacer.")) return;
       try { await deleteDoc(doc(db, "barbershops", b.slug, "customers", c.codigo)); toast("Cliente "+c.nombre+" eliminado"); renderPortal(b.slug); }
       catch(err){ toast(errMsg(err)); }
     });
@@ -1254,7 +1299,7 @@ function bindCardsHome(){
       var slug=btn.getAttribute("data-slug");
       var cod=btn.getAttribute("data-delclient");
       var nombre=btn.getAttribute("data-nombre")||cod;
-      if(!confirm("¿Eliminar la tarjeta de \""+nombre+"\" ("+cod+")? Esta acción no se puede deshacer.")) return;
+      if(!await askConfirm("Eliminar tarjeta", "¿Eliminar la tarjeta de \""+nombre+"\" ("+cod+")? Esta acción no se puede deshacer.")) return;
       try { await deleteDoc(doc(db, "barbershops", slug, "customers", cod)); toast("Tarjeta de "+nombre+" eliminada"); renderCardsHome(); }
       catch(err){ toast(errMsg(err)); }
     });
