@@ -157,6 +157,15 @@ input[type="color"]{padding:4px;height:2.75rem}
 .cfgbox{background:#17150f;color:#f5f1e6;border-radius:10px;padding:14px;overflow:auto;font-family:"JetBrains Mono",monospace;font-size:.75rem;line-height:1.6;white-space:pre;margin-top:12px}
 .authrow{display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap}
 #loginErr,#findErr,#findBizErr{color:var(--red);min-height:1.2em}
+
+/* ---------- Personalización de tarjeta ---------- */
+.theme-pick{display:inline-flex;align-items:center;gap:7px;border-radius:999px;border:1px solid var(--line);background:var(--surface);padding:6px 12px 6px 7px;font-weight:700;font-size:.8rem;min-height:2.4rem}
+.theme-pick .sw{width:18px;height:18px;border-radius:50%;flex:none;border:2px solid var(--surface);box-shadow:0 0 0 1px var(--line)}
+.theme-pick.active{outline:2px solid var(--brass);outline-offset:1px}
+.loyal.style-moderno .stamp{border-radius:8px}
+.loyal.style-oscuro{box-shadow:0 18px 40px rgba(0,0,0,.45)}
+.checkrow{display:flex;gap:10px;align-items:center;font-size:.85rem;font-weight:700}
+.checkrow input{width:auto;min-height:1.4rem;accent-color:var(--brass)}
 </style>
 </head>
 <body>
@@ -169,7 +178,7 @@ input[type="color"]{padding:4px;height:2.75rem}
         <p>Sistema de tarjetas de sellos para barberías</p>
       </div>
     </div>
-    <nav class="modules" id="modNav" aria-label="Módulos del sistema">
+    <nav class="modules" id="modNav" aria-label="Módulos del sistema" style="display:none">
       <a href="#/admin" data-mod="admin"><span class="n">01</span> Panel del dueño</a>
       <a href="#/portal" data-mod="portal"><span class="n">02</span> Portal del barbero</a>
       <a href="#/tarjeta" data-mod="tarjeta"><span class="n">03</span> Tarjetas</a>
@@ -245,6 +254,42 @@ if (auth) {
   });
 } else { authReadyResolve(); }
 
+/* ---------- Rol de la sesión ---------- */
+/* owner: correo del dueño · barber: sesión con doc en barberAccounts
+   (slug de su barbería) · public: sin sesión o sin barbería ligada.
+   Se resuelve una vez por sesión y se cachea por uid. */
+var myRole = "public", mySlug = null, roleCacheUid = null;
+async function resolveRole(){
+  if(!currentUser){ myRole = "public"; mySlug = null; roleCacheUid = null; return myRole; }
+  if(isOwner){ myRole = "owner"; mySlug = null; roleCacheUid = currentUser.uid; return myRole; }
+  if(roleCacheUid === currentUser.uid) return myRole;
+  myRole = "public"; mySlug = null; roleCacheUid = currentUser.uid;
+  try {
+    var s = await getDoc(doc(db, "barberAccounts", currentUser.uid));
+    if(s.exists() && s.data().slug){ myRole = "barber"; mySlug = s.data().slug; }
+  } catch(e){ /* sin permiso o sin doc: se queda como público */ }
+  return myRole;
+}
+function getRole(){ return myRole; }
+/* Dibuja la navegación 01/02/03 según el rol. El público no ve pestañas. */
+function renderNav(mod){
+  var nav = document.getElementById("modNav"); if(!nav) return;
+  if(myRole === "owner"){
+    nav.style.display = "";
+    nav.innerHTML = '<a href="#/admin" data-mod="admin"><span class="n">01</span> Panel del dueño</a>'
+      + '<a href="#/portal" data-mod="portal"><span class="n">02</span> Portal del barbero</a>'
+      + '<a href="#/tarjeta" data-mod="tarjeta"><span class="n">03</span> Tarjetas</a>';
+  } else if(myRole === "barber"){
+    nav.style.display = "";
+    var href = mySlug ? "#/portal/" + mySlug : "#/portal";
+    nav.innerHTML = '<a href="' + href + '" data-mod="portal"><span class="n">02</span> Mi portal</a>';
+  } else {
+    nav.style.display = "none";
+    nav.innerHTML = "";
+  }
+  nav.querySelectorAll("a").forEach(function(a){ a.classList.toggle("active", a.getAttribute("data-mod") === mod); });
+}
+
 function fullUrl(hash){ return PUBLIC_URL + hash; }
 function portalRoute(b){ return "#/portal/" + b.slug; }
 function cardsRoute(b){ return "#/tarjeta/" + b.slug; }
@@ -310,11 +355,14 @@ function estadoPill(b){
   if(b.estado==="suspendido") return '<span class="pill off">Suspendido</span>';
   return '<span class="pill off">Cancelado</span>';
 }
-function stampsHTML(c,b,light){
+function stampsHTML(c,b,light,design){
+  var accent = (design && design.primaryColor) || b.color;
   var h='<div class="stamps" aria-label="'+c.sellos+' de '+b.regla+' sellos">';
   for(var i=1;i<=b.regla;i++){
     var full=i<=c.sellos;
-    h+='<span class="stamp'+(full?" full":"")+'"'+(full?' style="background:'+b.color+';border-color:'+b.color+'"':"")+'>'+(full?"✂":i)+'</span>';
+    if(full) h+='<span class="stamp full" style="background:'+accent+';border-color:'+accent+'">✂</span>';
+    else if(design) h+='<span class="stamp" style="color:'+design.textColor+';border-color:color-mix(in srgb,'+design.textColor+' 45%,transparent)">'+i+'</span>';
+    else h+='<span class="stamp">'+i+'</span>';
   }
   return h+"</div>";
 }
@@ -325,6 +373,38 @@ function clientAlerts(c,b){
   if(c.dias>=28) h+='<div class="alert red"><b>'+c.dias+' días sin venir.</b> Aviso sugerido: “¿Repasamos ese fade?”</div>';
   return h;
 }
+
+/* ---------- Diseño de tarjeta (personalizable por el barbero) ---------- */
+/* Se guarda en el doc de la barbería: cardDesign {theme, primaryColor,
+   backgroundColor, textColor, style, showMenu}. El color principal se
+   sincroniza también con el campo `color` de la barbería, para que el
+   resto del portal siga usando el mismo color de marca. */
+var CARD_THEMES = {
+  dorado:  {label:"Dorado / Negro", primaryColor:"#a97e12", backgroundColor:"#17150f", textColor:"#ffffff", style:"clasico"},
+  azul:    {label:"Azul",   primaryColor:"#2563eb", backgroundColor:"#1e3a8a", textColor:"#ffffff", style:"moderno"},
+  verde:   {label:"Verde",  primaryColor:"#0f766e", backgroundColor:"#134e4a", textColor:"#ffffff", style:"clasico"},
+  rosa:    {label:"Rosa",   primaryColor:"#db2777", backgroundColor:"#9d174d", textColor:"#ffffff", style:"moderno"},
+  rojo:    {label:"Rojo",   primaryColor:"#b3372c", backgroundColor:"#7f1d1d", textColor:"#ffffff", style:"clasico"},
+  morado:  {label:"Morado", primaryColor:"#7c3aed", backgroundColor:"#4c1d95", textColor:"#ffffff", style:"oscuro"}
+};
+function getCardDesign(b){
+  var d = (b && b.cardDesign) || {};
+  return {
+    theme: d.theme || "dorado",
+    primaryColor: d.primaryColor || (b && b.color) || "#a97e12",
+    backgroundColor: d.backgroundColor || "",
+    textColor: d.textColor || "#ffffff",
+    style: d.style || "clasico",
+    showMenu: d.showMenu === true
+  };
+}
+function cardBackground(design){
+  var p = design.primaryColor, bg = design.backgroundColor;
+  if(design.style === "moderno") return bg || p;
+  if(design.style === "oscuro") return bg || "#17150f";
+  return "linear-gradient(135deg," + p + "," + (bg || ("color-mix(in srgb," + p + " 55%,#000)")) + ")";
+}
+function cardRadius(design){ return design.style === "moderno" ? "10px" : "20px"; }
 
 /* ============================================================
    CAPA DE DATOS — todo pasa por Firestore.
@@ -489,10 +569,9 @@ async function resetBarberPassword(email){
 }
 async function myBarberSlug(){
   if(!currentUser) return null;
+  if(mySlug) return mySlug;
   var s = await getDoc(doc(db, "barberAccounts", currentUser.uid));
   if(s.exists()) return s.data().slug || null;
-  var shops = await listShops().catch(function(){ return []; });
-  for(var i=0;i<shops.length;i++){ if(shops[i].barberUid === currentUser.uid) return shops[i].slug; }
   return null;
 }
 
@@ -572,7 +651,7 @@ async function renderAdmin(){
   if(!currentUser){ renderLogin("owner"); return; }
   if(!isOwner){
     document.getElementById("app").innerHTML = '<div class="hero"><h2>Sin acceso</h2><p>Esta cuenta no es la del dueño del sistema.</p></div>'
-      + '<div class="card"><p class="note">Sesión: <b>' + esc(currentUser.email || "") + '</b></p><div class="btn-row"><a class="btn primary" href="#/portal">Ir a mi portal de barbero</a><button class="btn" id="btnLogout">Cerrar sesión</button></div></div>';
+      + '<div class="card"><p class="note">Sesión: <b>' + esc(currentUser.email || "") + '</b></p><div class="btn-row"><a class="btn primary" href="'+(mySlug ? portalRoute({slug: mySlug}) : "#/portal")+'">Ir a mi portal de barbero</a><button class="btn" id="btnLogout">Cerrar sesión</button></div></div>';
     document.getElementById("btnLogout").addEventListener("click", logout);
     return;
   }
@@ -772,9 +851,7 @@ async function renderPortalHome(){
     return;
   }
   if(currentUser){
-    var slug = await myBarberSlug();
-    if(seq !== ROUTER_SEQ) return;
-    if(slug){ location.hash = portalRoute({slug: slug}); return; }
+    if(mySlug){ location.hash = portalRoute({slug: mySlug}); return; }
     document.getElementById("app").innerHTML = '<div class="hero"><h2>Portal del <em>barbero</em></h2><p>Tu cuenta no está ligada a ninguna barbería. Pídele al dueño que te dé acceso.</p></div>'
       + '<div class="card"><div class="btn-row"><button class="btn" id="btnLogout">Cerrar sesión</button></div></div>';
     document.getElementById("btnLogout").addEventListener("click", logout);
@@ -785,10 +862,15 @@ async function renderPortalHome(){
 
 async function renderPortal(slug){
   var seq = ROUTER_SEQ;
+  if(!currentUser){ renderLogin("barber", slug); return; }
+  if(myRole === "barber" && mySlug && mySlug !== slug){
+    toast("Ese portal no es de tu barbería");
+    location.hash = portalRoute({slug: mySlug});
+    return;
+  }
   var b = await getShop(slug);
   if(seq !== ROUTER_SEQ) return;
   if(!b){ renderPortalHome(); return; }
-  if(!currentUser){ renderLogin("barber", slug); return; }
   if(!isOwner && currentUser.uid !== b.barberUid){ renderLogin("barber", slug); return; }
   SHOP = b;
   CLIENTS = await getClients(slug);
@@ -842,6 +924,33 @@ async function renderPortal(slug){
     + '<label class="f">Premio<input name="premio" value="'+esc(b.premio)+'"></label>'
     + '<label class="f">Color de mi marca<input name="color" type="color" value="'+b.color+'"></label></div>'
     + '<div class="btn-row"><button class="btn primary" type="submit">Guardar ajustes</button></div></form>';
+
+  /* Diseño de tarjeta (solo el barbero de esta barbería y el dueño) */
+  var design = getCardDesign(b);
+  h += '<div class="sec-head"><h3>Diseño de mi tarjeta</h3><p>Así la ven tus clientes · se guarda en tu barbería</p></div>'
+    + '<div class="grid cols2"><form class="card" id="formCardDesign">'
+    + '<div class="sec-head" style="margin:0"><h3 style="font-size:1rem">Temas de un toque</h3></div>'
+    + '<div class="btn-row" id="themeRow">'
+    + Object.keys(CARD_THEMES).map(function(k){ var t=CARD_THEMES[k];
+        return '<button type="button" class="theme-pick'+(design.theme===k?" active":"")+'" data-theme="'+k+'"><span class="sw" style="background:'+t.primaryColor+'"></span>'+t.label+'</button>'; }).join("")
+    + '</div>'
+    + '<div class="form-grid c3" style="margin-top:12px">'
+    + '<label class="f">Color principal / acento<input type="color" name="primaryColor" value="'+design.primaryColor+'"></label>'
+    + '<label class="f">Fondo de la tarjeta<input type="color" name="backgroundColor" value="'+(design.backgroundColor||design.primaryColor)+'"></label>'
+    + '<label class="f">Color del texto<input type="color" name="textColor" value="'+design.textColor+'"></label>'
+    + '</div>'
+    + '<label class="f" style="margin-top:12px">Estilo de tarjeta<select name="style">'
+    + '<option value="clasico"'+(design.style==="clasico"?" selected":"")+'>Clásico</option>'
+    + '<option value="moderno"'+(design.style==="moderno"?" selected":"")+'>Moderno</option>'
+    + '<option value="oscuro"'+(design.style==="oscuro"?" selected":"")+'>Oscuro</option>'
+    + '</select></label>'
+    + '<label class="checkrow" style="margin-top:12px"><input type="checkbox" name="showMenu"'+(design.showMenu?" checked":"")+'> Mostrar menú en la tarjeta del cliente</label>'
+    + '<input type="hidden" name="theme" value="'+design.theme+'">'
+    + '<input type="hidden" name="backgroundSet" value="'+(design.backgroundColor?"1":"0")+'">'
+    + '<div class="btn-row"><button class="btn primary" type="submit">Guardar diseño</button></div>'
+    + '<p class="note">Al guardar, el color principal también se usa en el resto de tu portal. El menú solo se muestra en la tarjeta si activas la casilla.</p>'
+    + '</form>'
+    + '<div class="card"><div class="sec-head" style="margin:0"><h3 style="font-size:1rem">Vista previa en vivo</h3></div><div id="designPreview" style="margin-top:12px"></div></div></div>';
 
   document.getElementById("app").innerHTML=h;
   makeQR(document.getElementById("qrPortal"), fullUrl(cardsRoute(b)), 170);
@@ -914,6 +1023,7 @@ function bindPortal(b){
   document.querySelectorAll("[data-export]").forEach(function(btn){
     btn.addEventListener("click",function(){ exportCSV(btn.getAttribute("data-export"), [SHOP], CLIENTS); });
   });
+  bindCardDesign(b);
 }
 function bindSvc(b){
   document.querySelectorAll("[data-delsvc]").forEach(function(btn){
@@ -923,6 +1033,70 @@ function bindSvc(b){
       try { await updateShop(b.slug, {servicios: servicios}); SHOP.servicios=servicios; document.getElementById("svcList").innerHTML=svcListHTML(SHOP); bindSvc(b); toast("Servicio eliminado"); }
       catch(err){ toast(errMsg(err)); }
     });
+  });
+}
+/* ---------- Vista previa y guardado del diseño de tarjeta ---------- */
+function designPreviewHTML(b, design){
+  var sample = {nombre:"Cliente ejemplo", tel:"", codigo:"", sellos:6, visitas:8, dias:2, historial:[]};
+  var h = '<div class="loyal style-'+design.style+'" style="background:'+cardBackground(design)+';color:'+design.textColor+';border-radius:'+cardRadius(design)+'">'
+    + '<div class="biz">'+esc(b.nombre)+'</div><div class="who">'+esc(sample.nombre)+'</div>'
+    + stampsHTML(sample, b, true, design)
+    + '<div class="foot"><div><div style="font-size:1.6rem;font-weight:900">6 / '+b.regla+'</div><div style="opacity:.85;font-size:.85rem">sellos · premio: '+esc(b.premio)+'</div></div></div></div>'
+    + '<p class="note" style="margin-top:10px">'+(design.showMenu ? 'El menú de servicios también se mostrará en la tarjeta del cliente.' : 'El menú no se muestra en la tarjeta del cliente.')+'</p>';
+  return h;
+}
+function readDesignForm(){
+  var f = document.getElementById("formCardDesign"); if(!f) return null;
+  var fd = new FormData(f);
+  return {
+    theme: (fd.get("theme")||"custom").toString(),
+    primaryColor: (fd.get("primaryColor")||"#a97e12").toString(),
+    backgroundColor: (fd.get("backgroundSet")==="1" ? (fd.get("backgroundColor")||"").toString() : ""),
+    textColor: (fd.get("textColor")||"#ffffff").toString(),
+    style: (fd.get("style")||"clasico").toString(),
+    showMenu: !!fd.get("showMenu")
+  };
+}
+function refreshDesignPreview(b){
+  var el = document.getElementById("designPreview"); if(!el) return;
+  var d = readDesignForm(); if(!d) return;
+  el.innerHTML = designPreviewHTML(b, d);
+}
+function bindCardDesign(b){
+  var f = document.getElementById("formCardDesign"); if(!f) return;
+  refreshDesignPreview(b);
+  var bgInput = f.querySelector('input[name="backgroundColor"]');
+  var bgSet = f.querySelector('input[name="backgroundSet"]');
+  if(bgInput && bgSet) bgInput.addEventListener("input", function(){ bgSet.value = "1"; });
+  f.addEventListener("input", function(){
+    var th = f.querySelector('input[name="theme"]');
+    if(th) th.value = "custom";
+    f.querySelectorAll(".theme-pick").forEach(function(x){ x.classList.remove("active"); });
+    refreshDesignPreview(b);
+  });
+  f.addEventListener("change", function(){ refreshDesignPreview(b); });
+  f.querySelectorAll(".theme-pick").forEach(function(btn){
+    btn.addEventListener("click", function(){
+      var t = CARD_THEMES[btn.getAttribute("data-theme")]; if(!t) return;
+      f.querySelector('input[name="primaryColor"]').value = t.primaryColor;
+      f.querySelector('input[name="backgroundColor"]').value = t.backgroundColor;
+      f.querySelector('input[name="textColor"]').value = t.textColor;
+      f.querySelector('select[name="style"]').value = t.style;
+      f.querySelector('input[name="theme"]').value = btn.getAttribute("data-theme");
+      if(bgSet) bgSet.value = "1";
+      f.querySelectorAll(".theme-pick").forEach(function(x){ x.classList.toggle("active", x===btn); });
+      refreshDesignPreview(b);
+    });
+  });
+  f.addEventListener("submit", async function(e){
+    e.preventDefault();
+    var d = readDesignForm(); if(!d) return;
+    try {
+      await updateShop(b.slug, {cardDesign: d, color: d.primaryColor});
+      SHOP.cardDesign = d; SHOP.color = d.primaryColor;
+      toast("Diseño de tu tarjeta guardado");
+      renderPortal(b.slug);
+    } catch(err){ toast(errMsg(err)); }
   });
 }
 function portalClient(code){
@@ -1001,6 +1175,11 @@ async function renderCardsHome(slug){
     bindCardsHome();
     return;
   }
+  if(myRole === "barber"){
+    toast("Las tarjetas se ven desde tu portal");
+    location.hash = mySlug ? portalRoute({slug: mySlug}) : "#/portal";
+    return;
+  }
   var h3='<div class="hero"><h2>Tarjetas de <em>los clientes</em></h2><p>La página que abre el cliente de la barbería al escanear el QR del mostrador: se registra, guarda su código y desde ahí ve sus sellos, su progreso y su premio. Sin descargar ninguna app.</p></div>'
     + '<form class="card" id="formFindBiz" style="max-width:520px;margin:0 auto"><div class="sec-head" style="margin:0"><h3 style="font-size:1rem">Buscar mi barbería</h3></div>'
     + '<label class="f">Nombre de la barbería (slug)<span>Es la parte final de su enlace: /tarjeta/mi-barberia</span><input required name="slug" placeholder="Ej. navaja-co" autocomplete="off"></label>'
@@ -1050,20 +1229,22 @@ async function renderCard(slug, cod){
   var c = await getClient(slug, cod);
   if(seq !== ROUTER_SEQ) return;
   if(!c){ location.hash=cardsRoute(b); return; }
+  var design = getCardDesign(b);
   var pct=Math.min(100,Math.round(c.sellos/b.regla*100));
   var h='<div class="hero"><h2>Mi tarjeta</h2><p>'+esc(b.nombre)+' · '+esc(fullUrl(cardRoute(c)))+'</p></div><div class="grid cols2">'
-    + '<div class="loyal" style="background:linear-gradient(135deg,'+b.color+',color-mix(in srgb,'+b.color+' 55%,#000))"><div class="biz">'+esc(b.nombre)+'</div><div class="who">'+esc(c.nombre)+' · '+esc(c.tel)+'</div>'
-    + stampsHTML(c,b,true)
+    + '<div class="loyal style-'+design.style+'" style="background:'+cardBackground(design)+';color:'+design.textColor+';border-radius:'+cardRadius(design)+'"><div class="biz">'+esc(b.nombre)+'</div><div class="who">'+esc(c.nombre)+' · '+esc(c.tel)+'</div>'
+    + stampsHTML(c,b,true,design)
     + '<div class="foot"><div><div style="font-size:1.6rem;font-weight:900">'+c.sellos+' / '+b.regla+'</div><div style="opacity:.85;font-size:.85rem">sellos · premio: '+esc(b.premio)+'</div></div>'
     + '<div class="qrbox" id="qrCard" style="width:118px"></div></div></div>'
-    + '<div><div class="card"><p class="biz-name">Tu progreso</p><div class="bar" style="margin-top:12px"><i style="width:'+pct+'%;background:'+b.color+'"></i></div>'
+    + '<div><div class="card"><p class="biz-name">Tu progreso</p><div class="bar" style="margin-top:12px"><i style="width:'+pct+'%;background:'+design.primaryColor+'"></i></div>'
     + '<p class="note" style="margin-top:10px">'+pct+'% del camino · '+c.visitas+' visitas en total · última visita hace '+c.dias+' días.</p>'
     + clientAlerts(c,b)
     + '<div class="btn-row"><button class="btn brass" data-dlqr="qrCard" data-name="Tarjeta-'+c.codigo+'.png">Descargar QR de mi tarjeta</button><button class="btn" data-copy="'+esc(qrTextCard(c))+'">Copiar mi enlace + código</button><a class="btn" href="'+cardsRoute(b)+'">Volver a tarjetas</a></div>'
     + '<p class="note" style="margin-top:12px">Muestra el QR de tu tarjeta en caja: el barbero lo escanea y tu sello se suma al momento.</p></div>'
-    + '<div class="card" style="margin-top:12px"><p class="biz-name">Servicios de '+esc(b.nombre)+'</p>'
+    + (design.showMenu ? '<div class="card" style="margin-top:12px"><p class="biz-name">Servicios de '+esc(b.nombre)+'</p>'
     + b.servicios.map(function(s){return '<div class="svc"><span><b>'+esc(s.nombre)+'</b></span><span class="pr">'+money(s.precio)+'</span></div>';}).join("")
-    + '</div><div class="card" style="margin-top:12px"><p class="biz-name">Mi historial</p><p class="hist">'
+    + '</div>' : '')
+    + '<div class="card" style="margin-top:12px"><p class="biz-name">Mi historial</p><p class="hist">'
     + (c.historial||[]).map(function(x){ var it=histItem(x); return '<b>'+esc(it.fecha)+'</b> — '+esc(it.texto)+'<br>'; }).join("")
     + '</p></div></div></div>';
   document.getElementById("app").innerHTML=h;
@@ -1077,16 +1258,29 @@ async function router(){
   ROUTER_SEQ++;
   var parts=(location.hash.replace(/^#\/?/,"")||"admin").split("/").filter(Boolean);
   var mod=parts[0]||"admin";
-  document.querySelectorAll("#modNav a").forEach(function(a){ a.classList.toggle("active", a.getAttribute("data-mod")===mod); });
   window.scrollTo(0,0);
-  if(!FIREBASE_CONFIGURED){ renderNotConfigured(); return; }
-  if(firebaseError){ renderFatal(firebaseError); return; }
+  if(!FIREBASE_CONFIGURED){ renderNav(mod); renderNotConfigured(); return; }
+  if(firebaseError){ renderNav(mod); renderFatal(firebaseError); return; }
   await authReady;
+  await resolveRole();
+  renderNav(mod);
   try {
-    if(mod==="admin") await renderAdmin();
+    if(mod==="admin"){
+      if(!currentUser){ renderLogin("owner"); return; }
+      if(!isOwner){
+        toast("No tienes permiso para ver el panel del dueño");
+        location.hash = (myRole === "barber" && mySlug) ? portalRoute({slug: mySlug}) : "#/portal";
+        return;
+      }
+      await renderAdmin();
+    }
     else if(mod==="portal"){ if(parts[1]) await renderPortal(parts[1]); else await renderPortalHome(); }
     else if(mod==="tarjeta"){ if(parts[1] && parts[2]) await renderCard(parts[1],parts[2]); else if(parts[1]) await renderCardsHome(parts[1]); else await renderCardsHome(); }
-    else await renderAdmin();
+    else {
+      if(isOwner) await renderAdmin();
+      else if(myRole === "barber" && mySlug) location.hash = portalRoute({slug: mySlug});
+      else renderLogin("owner");
+    }
   } catch(e){ renderFatal(e); }
 }
 window.addEventListener("hashchange",router);
