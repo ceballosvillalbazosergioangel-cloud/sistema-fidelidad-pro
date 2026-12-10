@@ -40,10 +40,6 @@ a{color:inherit}
 /* ---------- Top bar ---------- */
 .topbar{position:sticky;top:0;z-index:40;background:color-mix(in srgb,var(--bg) 88%,transparent);backdrop-filter:blur(10px);border-bottom:1px solid var(--line)}
 .topbar-in{max-width:1180px;margin:0 auto;padding:12px 16px;display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between}
-.brand{display:flex;align-items:center;gap:12px;min-width:0}
-.brand-mark{width:42px;height:42px;border-radius:11px;background:var(--chip);color:var(--chip-ink);display:grid;place-items:center;font-family:"Archivo Narrow";font-weight:700;font-size:1.05rem;letter-spacing:.06em;flex:none}
-.brand h1{font-size:1.02rem;margin:0;font-weight:800;letter-spacing:-.01em;line-height:1.1}
-.brand p{margin:2px 0 0;color:var(--muted);font-size:.78rem}
 .modules{display:flex;gap:6px;background:var(--surface);border:1px solid var(--line);border-radius:999px;padding:4px;flex-wrap:wrap}
 .modules a{text-decoration:none;padding:9px 13px;border-radius:999px;font-size:.82rem;font-weight:700;display:flex;align-items:center;gap:7px;min-height:2.5rem;color:var(--muted)}
 .modules a .n{font-family:"JetBrains Mono",monospace;font-size:.68rem;border:1px solid currentColor;border-radius:5px;padding:1px 5px}
@@ -187,13 +183,6 @@ if (location.hostname === "ceballosvillalbazosergioangel-cloud.github.io") {
 <body>
 <header class="topbar">
   <div class="topbar-in">
-    <div class="brand">
-      <div class="brand-mark">FP</div>
-      <div>
-        <h1>Fidelidad Pro</h1>
-        <p>Sistema de tarjetas de sellos para barberías</p>
-      </div>
-    </div>
     <nav class="modules" id="modNav" aria-label="Módulos del sistema" style="display:none">
       <a href="#/admin" data-mod="admin"><span class="n">01</span> Panel del dueño</a>
       <a href="#/portal" data-mod="portal"><span class="n">02</span> Portal del barbero</a>
@@ -212,6 +201,18 @@ if (location.hostname === "ceballosvillalbazosergioangel-cloud.github.io") {
       <button class="btn" id="confirmCancel" type="button">Cancelar</button>
       <button class="btn danger-solid" id="confirmOk" type="button">Eliminar</button>
     </div>
+  </div>
+</div>
+<div class="confirm-overlay" id="stampModal" role="dialog" aria-modal="true" aria-labelledby="stampTitle">
+  <div class="confirm-box">
+    <button class="confirm-x" id="stampX" type="button" aria-label="Cerrar">×</button>
+    <h3 id="stampTitle"></h3>
+    <p id="stampMsg"></p>
+    <div class="btn-row confirm-actions">
+      <button class="btn primary" id="stampOne" type="button">Sellar</button>
+      <button class="btn brass" id="stampTwo" type="button">Trajo a un amigo</button>
+    </div>
+    <p class="note" style="text-align:center;margin-top:10px"><a href="#" id="stampCancel">Cancelar</a></p>
   </div>
 </div>
 
@@ -324,6 +325,17 @@ function cardsRoute(b){ return "#/tarjeta/" + b.slug; }
 function cardRoute(c){ return "#/tarjeta/" + c.barberia + "/" + c.codigo; }
 function qrTextPortal(b){ return fullUrl(portalRoute(b)) + " · Acceso: " + b.acceso; }
 function qrTextCard(c){ return fullUrl(cardRoute(c)); }
+function sealRoute(c){ return "#/sellar/" + c.barberia + "/" + c.codigo; }
+
+/* ---------- Tarjeta recordada en este teléfono (sin contraseña) ----------
+   Cuando se crea o se abre una tarjeta, el teléfono recuerda qué tarjeta
+   es de cada barbería (mapa {slug: codigo} en localStorage, clave
+   sfp_mi_tarjeta). Así, al escanear el QR del mostrador, el cliente
+   que regresa abre su tarjeta directo, sin pedirle ningún código. */
+var MY_CARDS_KEY = "sfp_mi_tarjeta";
+function getMyCards(){ try { return JSON.parse(localStorage.getItem(MY_CARDS_KEY) || "{}") || {}; } catch(e){ return {}; } }
+function saveMyCard(slug, cod){ try { var m = getMyCards(); m[slug] = cod; localStorage.setItem(MY_CARDS_KEY, JSON.stringify(m)); } catch(e){} }
+function forgetMyCard(slug){ try { var m = getMyCards(); delete m[slug]; localStorage.setItem(MY_CARDS_KEY, JSON.stringify(m)); } catch(e){} }
 
 /* ---------- Utilidades (iguales que la versión original) ---------- */
 function slugify(s){ return s.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"").replace(/[^a-z0-9]+/g,"-").replace(/^-+|-+$/g,""); }
@@ -369,7 +381,31 @@ document.getElementById("confirmCancel").addEventListener("click", function(){ c
 document.getElementById("confirmOk").addEventListener("click", function(){ closeConfirm(true); });
 document.getElementById("confirmX").addEventListener("click", function(){ closeConfirm(false); });
 document.getElementById("confirmModal").addEventListener("click", function(e){ if(e.target === this) closeConfirm(false); });
-document.addEventListener("keydown", function(e){ if(e.key === "Escape" && confirmResolve) closeConfirm(false); });
+document.addEventListener("keydown", function(e){ if(e.key === "Escape" && confirmResolve) closeConfirm(false); if(e.key === "Escape" && stampResolve) closeStamp(0); });
+
+/* ---------- Prompt de sellado rápido (modal en página, dos acciones) ----------
+   Uso: var n = await askStamp(cliente, barberia);
+   1 = Sellar (+1 sello), 2 = Trajo a un amigo (+2 sellos),
+   0 = Cancelar (X, enlace Cancelar, clic fuera del modal o tecla Escape). */
+var stampResolve = null;
+function askStamp(c, b){
+  return new Promise(function(resolve){
+    if(stampResolve){ var prev = stampResolve; stampResolve = null; prev(0); }
+    stampResolve = resolve;
+    document.getElementById("stampTitle").textContent = "Sellar a " + c.nombre;
+    document.getElementById("stampMsg").textContent = "Tiene " + c.sellos + " de " + b.regla + " sellos. Sellar suma 1 sello; Trajo a un amigo suma 2.";
+    document.getElementById("stampModal").classList.add("show");
+  });
+}
+function closeStamp(result){
+  document.getElementById("stampModal").classList.remove("show");
+  if(stampResolve){ var r = stampResolve; stampResolve = null; r(result); }
+}
+document.getElementById("stampOne").addEventListener("click", function(){ closeStamp(1); });
+document.getElementById("stampTwo").addEventListener("click", function(){ closeStamp(2); });
+document.getElementById("stampX").addEventListener("click", function(){ closeStamp(0); });
+document.getElementById("stampCancel").addEventListener("click", function(e){ e.preventDefault(); closeStamp(0); });
+document.getElementById("stampModal").addEventListener("click", function(e){ if(e.target === this) closeStamp(0); });
 function errMsg(e){
   var m = (e && (e.code || e.message)) ? String(e.code || e.message) : "Error desconocido";
   if(m.indexOf("auth/user-not-found")>-1 || m.indexOf("auth/wrong-password")>-1 || m.indexOf("auth/invalid-credential")>-1) return "Correo o contraseña incorrectos.";
@@ -964,7 +1000,7 @@ async function renderPortal(slug){
 
   /* QR de registro */
   h += '<div class="grid cols2"><div class="card"><div class="sec-head" style="margin:0 0 8px"><h3>QR del mostrador</h3></div>'
-    + '<p class="note">Este QR lleva a la página de tarjetas de tu barbería. Imprímelo y ponlo en el mostrador: tu cliente lo escanea, se registra y su tarjeta queda creada.</p>'
+    + '<p class="note">Este QR lleva a la página de tarjetas de tu barbería. Imprímelo y ponlo en el mostrador: tu cliente lo escanea, se registra y su tarjeta queda creada. La próxima vez que venga, su teléfono abre su tarjeta directo.</p>'
     + '<div class="qr-wrap" style="margin-top:14px"><div class="qrbox" id="qrPortal"></div><span class="cap mono">'+esc(fullUrl(cardsRoute(b)))+'<br>Acceso del portal: '+b.acceso+'</span></div>'
     + '<div class="btn-row" style="justify-content:center"><button class="btn brass" data-dlqr="qrPortal" data-name="QR-'+b.slug+'.png">Descargar QR (PNG)</button><a class="btn" href="'+cardsRoute(b)+'">Abrir página de tarjetas</a><button class="btn" data-copy="'+esc(qrTextPortal(b))+'">Copiar enlace + código</button></div></div>';
 
@@ -1023,6 +1059,11 @@ async function renderPortal(slug){
     + '</form>'
     + '<div class="card"><div class="sec-head" style="margin:0"><h3 style="font-size:1rem">Vista previa en vivo</h3></div><div id="designPreview" style="margin-top:12px"></div></div></div>';
 
+  /* Sellado rápido: preguntar si trajo a un amigo (apagado = sella solo) */
+  h += '<div class="sec-head"><h3>Sellado rápido</h3><p>Al escanear el QR de un cliente</p></div>'
+    + '<div class="card"><label class="checkrow"><input type="checkbox" id="chkPreguntarReferido"'+(b.preguntarReferido===true?" checked":"")+'> Al escanear, preguntar si trajo a un amigo</label>'
+    + '<p class="note" style="margin-top:10px">Si está apagada, al escanear el QR de un cliente el sello se suma solo. Si está prendida, te pregunta si trajo a un amigo (sello doble).</p></div>';
+
   document.getElementById("app").innerHTML=h;
   makeQR(document.getElementById("qrPortal"), fullUrl(cardsRoute(b)), 170);
   bindPortal(b);
@@ -1067,7 +1108,7 @@ function bindPortal(b){
     var codigo=code(prefix), tries=0;
     while(await getClient(b.slug, codigo)){ codigo=code(prefix); if(++tries>5) break; }
     var c={barberia:b.slug,nombre:nombre,tel:(d.get("tel")||"").toString(),codigo:codigo,sellos:0,visitas:0,dias:0,historial:[{fecha:"Hoy",texto:"Tarjeta creada"}],createdAt:serverTimestamp()};
-    try { await createClientDoc(b.slug, c); toast("Tarjeta creada para "+nombre+" · Código "+c.codigo); location.hash=cardRoute(c); }
+    try { await createClientDoc(b.slug, c); saveMyCard(b.slug, c.codigo); toast("Tarjeta creada para "+nombre+" · Código "+c.codigo); location.hash=cardRoute(c); }
     catch(err){ toast(errMsg(err)); }
   });
   var q=document.getElementById("qClients");
@@ -1094,6 +1135,11 @@ function bindPortal(b){
   document.querySelectorAll("[data-copy]").forEach(function(btn){ btn.addEventListener("click",function(){ copyText(btn.getAttribute("data-copy"),"Enlace y código copiados"); }); });
   document.querySelectorAll("[data-export]").forEach(function(btn){
     btn.addEventListener("click",function(){ exportCSV(btn.getAttribute("data-export"), [SHOP], CLIENTS); });
+  });
+  var chkRef = document.getElementById("chkPreguntarReferido");
+  if(chkRef) chkRef.addEventListener("change", async function(){
+    try { await updateShop(b.slug, {preguntarReferido: chkRef.checked}); SHOP.preguntarReferido = chkRef.checked; toast("Opción de sellado guardada"); }
+    catch(err){ toast(errMsg(err)); chkRef.checked = !chkRef.checked; }
   });
   bindCardDesign(b);
 }
@@ -1217,6 +1263,17 @@ async function renderCardsHome(slug){
     var b = await getShop(slug);
     if(seq !== ROUTER_SEQ) return;
     if(!b){ renderCardsHome(); return; }
+    /* Si este teléfono ya tiene una tarjeta de esta barbería, ábrela directo
+       (solo para clientes sin sesión; el barbero y el dueño ven la página). */
+    if(myRole === "public"){
+      var saved = getMyCards()[slug];
+      if(saved){
+        var savedClient = await getClient(slug, saved).catch(function(){ return null; });
+        if(seq !== ROUTER_SEQ) return;
+        if(savedClient){ location.hash = cardRoute(savedClient); return; }
+        forgetMyCard(slug);
+      }
+    }
     var h='<div class="hero"><h2>Tarjetas de <em>'+esc(b.nombre)+'</em></h2><p>Regístrate para crear tu tarjeta de sellos, o busca la que ya tienes con tu código. Sin descargar ninguna app.</p></div>'
       + '<div class="grid cols2">'
       + '<form class="card" data-newcard="'+b.slug+'"><div class="sec-head" style="margin:0"><h3 style="font-size:1rem">Registrarme y crear mi tarjeta</h3></div>'
@@ -1285,7 +1342,7 @@ function bindCardsHome(){
       var codigo=code(prefix), tries=0;
       while(await getClient(b.slug, codigo)){ codigo=code(prefix); if(++tries>5) break; }
       var c={barberia:b.slug,nombre:nombre,tel:(d.get("tel")||"").toString(),codigo:codigo,sellos:0,visitas:0,dias:0,historial:[{fecha:"Hoy",texto:"Tarjeta creada"}],createdAt:serverTimestamp()};
-      try { await createClientDoc(b.slug, c); toast("Tu tarjeta fue creada · Código "+c.codigo); location.hash=cardRoute(c); }
+      try { await createClientDoc(b.slug, c); saveMyCard(b.slug, c.codigo); toast("Tu tarjeta fue creada · Código "+c.codigo); location.hash=cardRoute(c); }
       catch(err){ toast(errMsg(err)); }
     });
   });
@@ -1318,9 +1375,10 @@ async function renderCard(slug, cod){
   if(!b){ renderCardsHome(); return; }
   var c = await getClient(slug, cod);
   if(seq !== ROUTER_SEQ) return;
-  if(!c){ location.hash=cardsRoute(b); return; }
+  if(!c){ forgetMyCard(slug); location.hash=cardsRoute(b); return; }
   var design = getCardDesign(b);
   var pct=Math.min(100,Math.round(c.sellos/b.regla*100));
+  saveMyCard(slug, cod);
   var h='<div class="hero"><h2>Mi tarjeta</h2><p>'+esc(b.nombre)+' · '+esc(fullUrl(cardRoute(c)))+'</p></div><div class="grid cols2">'
     + '<div class="loyal style-'+design.style+'" style="background:'+cardBackground(design)+';color:'+design.textColor+';border-radius:'+cardRadius(design)+'"><div class="biz">'+esc(b.nombre)+'</div><div class="who">'+esc(c.nombre)+' · '+esc(c.tel)+'</div>'
     + stampsHTML(c,b,true,design)
@@ -1329,8 +1387,8 @@ async function renderCard(slug, cod){
     + '<div><div class="card"><p class="biz-name">Tu progreso</p><div class="bar" style="margin-top:12px"><i style="width:'+pct+'%;background:'+design.primaryColor+'"></i></div>'
     + '<p class="note" style="margin-top:10px">'+pct+'% del camino · '+c.visitas+' visitas en total · última visita hace '+c.dias+' días.</p>'
     + clientAlerts(c,b)
-    + '<div class="btn-row"><button class="btn brass" data-dlqr="qrCard" data-name="Tarjeta-'+c.codigo+'.png">Descargar QR de mi tarjeta</button><button class="btn" data-copy="'+esc(qrTextCard(c))+'">Copiar mi enlace + código</button><a class="btn" href="'+cardsRoute(b)+'">Volver a tarjetas</a></div>'
-    + '<p class="note" style="margin-top:12px">Muestra el QR de tu tarjeta en caja: el barbero lo escanea y tu sello se suma al momento.</p></div>'
+    + '<div class="btn-row"><button class="btn brass" data-dlqr="qrCard" data-name="Tarjeta-'+c.codigo+'.png">Descargar QR de mi tarjeta</button><button class="btn" data-copy="'+esc(qrTextCard(c))+'">Copiar mi enlace + código</button><a class="btn" href="'+cardsRoute(b)+'">Volver a tarjetas</a><button class="btn" data-forget="1">No es mi tarjeta</button></div>'
+    + '<p class="note" style="margin-top:12px">Muestra el QR para sellar en caja: el barbero lo escanea con su cámara y tu sello se suma al momento.</p></div>'
     + (design.showMenu ? '<div class="card" style="margin-top:12px"><p class="biz-name">Servicios de '+esc(b.nombre)+'</p>'
     + b.servicios.map(function(s){return '<div class="svc"><span><b>'+esc(s.nombre)+'</b></span><span class="pr">'+money(s.precio)+'</span></div>';}).join("")
     + '</div>' : '')
@@ -1338,9 +1396,58 @@ async function renderCard(slug, cod){
     + (c.historial||[]).map(function(x){ var it=histItem(x); return '<b>'+esc(it.fecha)+'</b> — '+esc(it.texto)+'<br>'; }).join("")
     + '</p></div></div></div>';
   document.getElementById("app").innerHTML=h;
-  makeQR(document.getElementById("qrCard"), qrTextCard(c), 200);
+  makeQR(document.getElementById("qrCard"), fullUrl(sealRoute(c)), 200);
   document.querySelectorAll("[data-dlqr]").forEach(function(btn){ btn.addEventListener("click",function(){ downloadQR(btn.getAttribute("data-dlqr"), btn.getAttribute("data-name")); }); });
   document.querySelectorAll("[data-copy]").forEach(function(btn){ btn.addEventListener("click",function(){ copyText(btn.getAttribute("data-copy"),"Enlace y código copiados"); }); });
+  document.querySelectorAll("[data-forget]").forEach(function(btn){ btn.addEventListener("click",function(){ forgetMyCard(slug); location.hash = cardsRoute(b); }); });
+}
+
+/* ---------- Sellado rápido por QR (#/sellar/{slug}/{code}) ----------
+   El cliente muestra el QR de su tarjeta; el barbero lo escanea con la
+   cámara normal de su teléfono y el enlace se abre en su navegador, donde
+   ya tiene su sesión de barbero (no hay escáner dentro de la app).
+   Solo el barbero de ESA barbería (o el dueño) sella: cualquier otro
+   (público u otro barbero) solo ve la tarjeta en solo lectura, sin sellar.
+   Después de sellar se cambia la ruta, así que recargar la página no
+   vuelve a sellar. */
+async function stampClient(b, c, n){
+  var hist=[{fecha:"Hoy",texto: n===2?"Sello doble · trajo a un amigo":"Sello normal"}].concat((c.historial||[]).map(histItem));
+  var nuevo = Math.min(b.regla, c.sellos+n);
+  await updateClient(b.slug, c.codigo, {sellos: nuevo, visitas: c.visitas+1, dias: 0, historial: hist});
+  return nuevo;
+}
+async function renderSell(slug, cod){
+  var seq = ROUTER_SEQ;
+  var b = await getShop(slug);
+  if(seq !== ROUTER_SEQ) return;
+  if(!b){ renderCardsHome(); return; }
+  var c = await getClient(slug, cod);
+  if(seq !== ROUTER_SEQ) return;
+  if(!c){ forgetMyCard(slug); location.hash = cardsRoute(b); return; }
+  var allowed = isOwner || (myRole === "barber" && mySlug === slug);
+  if(!allowed){ await renderCard(slug, cod); return; }
+  if(b.estado !== "activo"){
+    toast("Servicio "+b.estado+": el dueño debe reactivarlo para seguir sellando");
+    await renderCard(slug, cod);
+    return;
+  }
+  if(b.preguntarReferido === true){
+    await renderCard(slug, cod);
+    if(seq !== ROUTER_SEQ) return;
+    var n = await askStamp(c, b);
+    if(n === 0){ location.hash = cardRoute(c); return; }
+    try {
+      var nuevo = await stampClient(b, c, n);
+      toast((n===2 ? "2 sellos agregados a " : "Sello agregado a ") + c.nombre + " · " + nuevo + "/" + b.regla);
+    } catch(err){ toast(errMsg(err)); }
+    location.hash = portalRoute(b);
+    return;
+  }
+  try {
+    var nuevo2 = await stampClient(b, c, 1);
+    toast("Sello agregado a " + c.nombre + " · " + nuevo2 + "/" + b.regla);
+  } catch(err){ toast(errMsg(err)); }
+  location.hash = cardRoute(c);
 }
 
 /* ================= ROUTER ================= */
@@ -1366,6 +1473,7 @@ async function router(){
     }
     else if(mod==="portal"){ if(parts[1]) await renderPortal(parts[1]); else await renderPortalHome(); }
     else if(mod==="tarjeta"){ if(parts[1] && parts[2]) await renderCard(parts[1],parts[2]); else if(parts[1]) await renderCardsHome(parts[1]); else await renderCardsHome(); }
+    else if(mod==="sellar"){ if(parts[1] && parts[2]) await renderSell(parts[1],parts[2]); else if(parts[1]) await renderCardsHome(parts[1]); else await renderCardsHome(); }
     else {
       if(isOwner) await renderAdmin();
       else if(myRole === "barber" && mySlug) location.hash = portalRoute({slug: mySlug});
