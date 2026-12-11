@@ -5,6 +5,11 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
 <meta name="color-scheme" content="light dark" />
 <link rel="icon" href="data:," />
+<link rel="manifest" href="/manifest.json" />
+<meta name="theme-color" content="#a97e12" />
+<meta name="apple-mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+<link rel="apple-touch-icon" href="/icon-192.png" />
 <title>Sistema Fidelidad Pro</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -119,7 +124,9 @@ input[type="color"]{padding:4px;height:2.75rem}
 .alert.green{background:color-mix(in srgb,var(--green) 13%,transparent);color:var(--green)}
 
 /* ---------- Loyalty card (module 3) ---------- */
-.loyal{border-radius:20px;padding:22px;color:#fff;position:relative;overflow:hidden;box-shadow:0 18px 40px rgba(0,0,0,.28)}
+/* En escritorio la tarjeta no crece más de 430px y queda centrada en su
+   columna: antes se veía enorme en PC ("tarjetota"). */
+.loyal{border-radius:20px;padding:22px;color:#fff;position:relative;overflow:hidden;box-shadow:0 18px 40px rgba(0,0,0,.28);max-width:430px;margin-left:auto;margin-right:auto}
 .loyal::after{content:"";position:absolute;right:-46px;top:-46px;width:170px;height:170px;border-radius:50%;background:rgba(255,255,255,.13)}
 .loyal .biz{font-family:"Archivo Narrow";font-size:1.5rem;font-weight:700;letter-spacing:.05em;text-transform:uppercase}
 .loyal .who{opacity:.85;font-size:.9rem;margin-top:2px}
@@ -172,6 +179,10 @@ input[type="color"]{padding:4px;height:2.75rem}
 .loyal.style-oscuro{box-shadow:0 18px 40px rgba(0,0,0,.45)}
 .checkrow{display:flex;gap:10px;align-items:center;font-size:.85rem;font-weight:700}
 .checkrow input{width:auto;min-height:1.4rem;accent-color:var(--brass)}
+/* Editor por barbería (panel del dueño): plan, precio, prueba, pago, zona… */
+.shop-editor{margin-top:12px;padding-top:12px;border-top:1px solid var(--line)}
+.shop-editor .checkrow{margin-top:10px}
+.shop-editor .checkrow .note{font-weight:400;color:var(--muted)}
 </style>
 <script>
 /* Los enlaces viejos (GitHub Pages) redirigen a la dirección nueva y corta. */
@@ -232,6 +243,7 @@ import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, signOut,
          createUserWithEmailAndPassword, sendPasswordResetEmail } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
 import { getFirestore, doc, getDoc, setDoc, updateDoc, deleteDoc,
          collection, getDocs, writeBatch, serverTimestamp, Timestamp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
+import { getStorage, ref, uploadBytes, getDownloadURL } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-storage.js";
 
 /* ---------- CONFIGURACIÓN DE FIREBASE ---------- */
 /* Proyecto: sistema-fidelidad-pro (plan Spark, gratis, sin facturación)
@@ -254,20 +266,57 @@ const FIREBASE_CONFIGURED = firebaseConfig.apiKey !== "TU_API_KEY"
   && firebaseConfig.projectId !== "TU_PROJECT_ID"
   && firebaseConfig.appId !== "TU_APP_ID";
 
+/* Firebase Storage aún NO está activado (el proyecto sigue en Spark y
+   Storage exige el plan Blaze): la subida de imagen de fondo queda oculta
+   en el portal hasta que Sergio actualice el plan. Para activarla: poner
+   true y publicar las reglas de Storage (storage.rules). */
+var STORAGE_ENABLED = false;
+
 var PLANS = {
-  prueba:      {name:"Prueba 14 días", price:0},
-  lanzamiento: {name:"Lanzamiento",    price:199},
-  basico:      {name:"Básico",         price:299},
-  pro:         {name:"Pro",            price:499}
+  prueba:       {name:"Prueba gratis", price:0},
+  normal:       {name:"Normal",        price:199},
+  premium:      {name:"Premium",       price:249},
+  personalizado:{name:"Personalizado", price:0},
+  /* Valores viejos (compatibilidad): las barberías que ya los tienen se
+     siguen mostrando y cobrando igual; el dueño puede cambiarlas a un
+     plan nuevo cuando quiera, desde el editor de cada barbería. */
+  lanzamiento:  {name:"Lanzamiento",   price:199},
+  basico:       {name:"Básico",        price:299},
+  pro:          {name:"Pro",           price:499}
 };
+/* Nombre y precio base de un plan, viejo o nuevo. */
+function planInfo(plan){ return PLANS[plan] || {name: (plan || "Sin plan"), price: 0}; }
+/* Lo que realmente paga la barbería al mes. Si ya tiene precioMensual
+   guardado, ese manda; si no (barberías viejas), se usa el precio base
+   de su plan. Así el MRR nunca se rompe por falta del campo. */
+function precioMensual(b){
+  if(b && typeof b.precioMensual === "number" && isFinite(b.precioMensual)) return b.precioMensual;
+  return planInfo(b && b.plan).price;
+}
+/* Días de prueba de una barbería (default 14). */
+function trialDiasOf(b){ return (b && typeof b.trialDias === "number" && b.trialDias >= 1 && b.trialDias <= 90) ? b.trialDias : 14; }
+/* Zona normalizada para comparar exclusividad (sin mayúsculas ni espacios). */
+function zonaKey(z){ return (z || "").toString().trim().toLowerCase(); }
+/* ¿Ya hay OTRA barbería activa, exclusiva, en esta misma zona? Devuelve
+   esa barbería o null. La zona es solo el nombre que escribe el dueño. */
+function exclusiveConflict(shops, slug, zona){
+  var zk = zonaKey(zona); if(!zk) return null;
+  for(var i=0;i<shops.length;i++){
+    var o = shops[i];
+    if(o.slug === slug) continue;
+    if(o.estado === "activo" && o.exclusivo === true && zonaKey(o.zona) === zk) return o;
+  }
+  return null;
+}
 
 /* ---------- Inicialización de Firebase ---------- */
-var fbApp = null, auth = null, db = null, firebaseError = null;
+var fbApp = null, auth = null, db = null, storage = null, firebaseError = null;
 if (FIREBASE_CONFIGURED) {
   try {
     fbApp = initializeApp(firebaseConfig);
     auth = getAuth(fbApp);
     db = getFirestore(fbApp);
+    storage = getStorage(fbApp);
   } catch (e) { firebaseError = e; }
 }
 
@@ -358,6 +407,19 @@ function histItem(x){
 }
 
 var toastTimer = null;
+/* Lee un número de un FormData con límites; si viene vacío o inválido,
+   devuelve def. Sirve para precio, días de prueba, día de pago y regla. */
+function numField(d, name, def, min, max){
+  var raw = (d.get(name) || "").toString().trim();
+  if(raw === "") return def;
+  var n = parseInt(raw, 10);
+  if(isNaN(n)) return def;
+  if(typeof min === "number") n = Math.max(min, n);
+  if(typeof max === "number") n = Math.min(max, n);
+  return n;
+}
+/* Fecha en que termina una prueba de N días, contada desde ahora. */
+function trialEndsAtFrom(dias){ return Timestamp.fromDate(new Date(Date.now() + dias*24*60*60*1000)); }
 function toast(msg){ var t=document.getElementById("toast"); t.textContent=msg; t.classList.add("show"); clearTimeout(toastTimer); toastTimer=setTimeout(function(){t.classList.remove("show");},2600); }
 
 /* ---------- Modal de confirmación en página (sustituye al confirm nativo) ----------
@@ -414,6 +476,7 @@ function errMsg(e){
   if(m.indexOf("auth/weak-password")>-1) return "La contraseña debe tener al menos 6 caracteres.";
   if(m.indexOf("auth/invalid-email")>-1) return "Ese correo no es válido.";
   if(m.indexOf("permission-denied")>-1) return "Sin permiso en la base de datos. Revisa que las reglas de Firestore estén publicadas (firestore.rules).";
+  if(m.indexOf("storage/")>-1) return "No se pudo subir la imagen. Revisa que Firebase Storage esté activado en el proyecto y que las reglas de Storage estén publicadas (storage.rules).";
   if(m.indexOf("unavailable")>-1 || m.indexOf("Failed to fetch")>-1) return "Sin conexión con la base de datos. Revisa tu internet e inténtalo de nuevo.";
   return m;
 }
@@ -439,7 +502,7 @@ function downloadQR(boxId, filename){
   toast("QR descargado — listo para imprimir");
 }
 function estadoPill(b){
-  if(b.plan==="prueba") return '<span class="pill trial">Prueba 14 días</span>';
+  if(b.plan==="prueba") return '<span class="pill trial">Prueba · ' + trialDiasOf(b) + ' días</span>';
   if(b.estado==="activo") return '<span class="pill on">Activo</span>';
   if(b.estado==="suspendido") return '<span class="pill off">Suspendido</span>';
   return '<span class="pill off">Cancelado</span>';
@@ -494,6 +557,46 @@ function cardBackground(design){
   return "linear-gradient(135deg," + p + "," + (bg || ("color-mix(in srgb," + p + " 55%,#000)")) + ")";
 }
 function cardRadius(design){ return design.style === "moderno" ? "10px" : "20px"; }
+
+/* ---------- Fuente de la tarjeta (la elige el barbero) ----------
+   Pilas de fuentes seguras del sistema (sin descargar nada): se guarda
+   solo la clave `cardFont` en la barbería. */
+var CARD_FONTS = {
+  archivo:   {label:"Archivo (la del sistema)", stack:"'Archivo', system-ui, sans-serif"},
+  georgia:   {label:"Georgia (serif elegante)", stack:"Georgia, 'Times New Roman', serif"},
+  verdana:   {label:"Verdana (clara y ancha)",  stack:"Verdana, Geneva, sans-serif"},
+  trebuchet: {label:"Trebuchet (moderna)",      stack:"'Trebuchet MS', Verdana, sans-serif"},
+  courier:   {label:"Courier (monoespaciada)",  stack:"'Courier New', Courier, monospace"},
+  impact:    {label:"Impact (titulares)",       stack:"Impact, 'Arial Narrow', sans-serif"}
+};
+function cardFontStack(b){
+  var f = CARD_FONTS[(b && b.cardFont) || "archivo"];
+  return f ? f.stack : CARD_FONTS.archivo.stack;
+}
+/* Estilo completo de la tarjeta: fondo de color o imagen subida por el
+   barbero (con velo oscuro para que sellos y texto sigan legibles),
+   más la fuente elegida. */
+function cardStyleAttr(design, b){
+  var style = "color:" + design.textColor + ";border-radius:" + cardRadius(design) + ";font-family:" + cardFontStack(b) + ";";
+  if(b && b.cardBgUrl){
+    style += "background:linear-gradient(rgba(10,10,10,.62),rgba(10,10,10,.62)),url('" + esc(b.cardBgUrl) + "') center/cover;";
+  } else {
+    style += "background:" + cardBackground(design) + ";";
+  }
+  return style;
+}
+
+/* ---------- Ajustes del dueño (valores por defecto) ----------
+   Se guardan en meta/app (solo el dueño lo lee/escribe, según reglas).
+   Por ahora solo: días de prueba gratis por defecto (default 14). */
+async function getOwnerDefaults(){
+  try {
+    var s = await getDoc(doc(db, "meta", "app"));
+    var d = s.exists() ? s.data() : {};
+    var t = (typeof d.trialDiasDefault === "number" && d.trialDiasDefault >= 1 && d.trialDiasDefault <= 90) ? d.trialDiasDefault : 14;
+    return {trialDiasDefault: t};
+  } catch(e){ return {trialDiasDefault: 14}; }
+}
 
 /* ============================================================
    CAPA DE DATOS — todo pasa por Firestore.
@@ -722,6 +825,7 @@ async function myBarberSlug(){
 
 /* ---------- Estado compartido de la vista actual ---------- */
 var SHOPS = [], ALLCLIENTS = [], SHOP = null, CLIENTS = [], SOLICITUDES = [];
+var OWNER_DEFAULTS = {trialDiasDefault: 14};
 function shopBySlug(slug){ for(var i=0;i<SHOPS.length;i++) if(SHOPS[i].slug===slug) return SHOPS[i]; return null; }
 function clientsOf(slug){ return ALLCLIENTS.filter(function(c){ return c.barberia===slug; }); }
 function exportCSV(slug, shops, clients){
@@ -827,7 +931,7 @@ async function renderRegistroBarbero(){
       + '<label class="f">Teléfono / WhatsApp<input name="tel" placeholder="55 0000 0000"></label>'
       + '<label class="f">Tu correo<input required name="correo" type="email" placeholder="correo@barberia.mx"' + (currentUser ? ' value="' + esc(currentUser.email || "") + '" readonly' : '') + '></label>'
       + (currentUser ? '' : '<label class="f">Contraseña (mín. 6 caracteres)<input required name="password" type="password" minlength="6" placeholder="••••••••"></label>')
-      + '<label class="f">Plan<select name="plan"><option value="prueba">Prueba — 14 días gratis</option><option value="lanzamiento">Lanzamiento — $199/mes</option><option value="basico" selected>Básico — $299/mes</option><option value="pro">Pro — $499/mes</option></select></label>'
+      + '<label class="f">Plan<select name="plan"><option value="prueba">Prueba gratis</option><option value="normal" selected>Normal — $199/mes</option></select><span>El plan Premium ($249/mes, con exclusividad en tu zona) lo asigna el dueño desde su panel.</span></label>'
       + '<label class="f">Sellos para el premio<input name="regla" type="number" min="4" max="15" value="10"></label>'
       + '<label class="f">Premio<input name="premio" value="1 corte gratis"></label>'
       + '<label class="f">Color de tu marca<input name="color" type="color" value="#a97e12"></label>'
@@ -848,7 +952,8 @@ async function renderRegistroBarbero(){
     var tel = (d.get("tel")||"").toString().trim();
     var correo = (d.get("correo")||"").toString().trim().toLowerCase();
     var password = (d.get("password")||"").toString();
-    var plan = (d.get("plan")||"basico").toString();
+    var plan = (d.get("plan")||"normal").toString();
+    if(plan !== "prueba" && plan !== "normal") plan = "normal"; /* el registro público solo ofrece Prueba gratis y Normal; el Premium lo asigna el dueño */
     var regla = Math.max(4, Math.min(15, parseInt(d.get("regla"), 10) || 10));
     var premio = (d.get("premio")||"1 corte gratis").toString();
     var color = (d.get("color")||"#a97e12").toString();
@@ -899,10 +1004,14 @@ async function renderAdmin(){
   if(seq !== ROUTER_SEQ) return;
   SOLICITUDES = await getSolicitudes();
   if(seq !== ROUTER_SEQ) return;
+  OWNER_DEFAULTS = await getOwnerDefaults();
+  if(seq !== ROUTER_SEQ) return;
   var hasDemo = SHOPS.some(function(b){ return b.demo; });
 
   var activas = SHOPS.filter(function(b){return b.estado==="activo";});
-  var mrr = activas.reduce(function(s,b){return s+PLANS[b.plan].price;},0);
+  /* MRR = suma de lo que realmente paga cada barbería activa (precioMensual;
+     si una barbería vieja no tiene el campo, se usa el precio base de su plan). */
+  var mrr = activas.reduce(function(s,b){return s + precioMensual(b);},0);
   var totalClientes = ALLCLIENTS.length;
   var premios = ALLCLIENTS.filter(function(c){var b=shopBySlug(c.barberia);return b && c.sellos>=b.regla;}).length;
   var riesgo = ALLCLIENTS.filter(function(c){return c.dias>=28;}).length;
@@ -931,7 +1040,7 @@ async function renderAdmin(){
   SOLICITUDES.forEach(function(s){
     h += '<div class="client"><div class="avatar" style="background:' + esc(s.color || "#a97e12") + '">' + initials(s.nombre) + '</div><div class="info">'
       + '<span class="nm">' + esc(s.nombre) + '</span> <span class="pill" style="background:var(--surface2)">' + (s.estado === "pendiente" ? "Pendiente" : s.estado === "aprobada" ? "Aprobada" : "Rechazada") + '</span>'
-      + '<div class="dt">' + esc(s.dueno) + ' · ' + esc(s.tel) + ' · ' + esc(s.correo) + ' · ' + PLANS[s.plan].name + ' · ' + s.regla + ' sellos = ' + esc(s.premio) + '</div>'
+      + '<div class="dt">' + esc(s.dueno) + ' · ' + esc(s.tel) + ' · ' + esc(s.correo) + ' · ' + planInfo(s.plan).name + ' · ' + s.regla + ' sellos = ' + esc(s.premio) + '</div>'
       + '<div class="btn-row" style="margin-top:8px">'
       + (s.estado === "pendiente"
           ? '<button class="btn small brass" data-accept="' + s.uid + '">Aceptar y crear su barbería</button><button class="btn small danger" data-reject="' + s.uid + '">Cancelar solicitud</button>'
@@ -942,6 +1051,12 @@ async function renderAdmin(){
   });
   h += '</div>';
 
+  /* --- Ajustes del dueño (valores por defecto para nuevas barberías) --- */
+  h += '<div class="sec-head"><h3>Ajustes del dueño</h3><p>Valores que se usan al crear o aprobar barberías</p></div>'
+    + '<form class="card" id="formOwnerDefaults"><div class="form-grid c2">'
+    + '<label class="f">Días de prueba gratis por defecto<input name="trialDiasDefault" type="number" min="1" max="90" value="' + OWNER_DEFAULTS.trialDiasDefault + '"><span>Cuando apruebas una solicitud de prueba, su prueba dura estos días.</span></label>'
+    + '</div><div class="btn-row"><button class="btn primary small" type="submit">Guardar ajustes</button></div></form>';
+
   /* --- Alta de barbería --- */
   h += '<div class="sec-head"><h3>Dar de alta una barbería</h3><p>Al guardar, se generan su portal y sus tarjetas</p></div>'
     + '<form class="card" id="formBiz"><div class="form-grid c2">'
@@ -949,23 +1064,51 @@ async function renderAdmin(){
     + '<label class="f">Dueño / encargado<input required name="dueno" placeholder="Nombre completo"></label>'
     + '<label class="f">Teléfono / WhatsApp<input name="tel" placeholder="55 0000 0000"></label>'
     + '<label class="f">Correo<input name="correo" type="email" placeholder="correo@barberia.mx"></label>'
-    + '<label class="f">Plan<select name="plan"><option value="prueba">Prueba — 14 días gratis</option><option value="lanzamiento">Lanzamiento — $199/mes</option><option value="basico" selected>Básico — $299/mes</option><option value="pro">Pro — $499/mes</option></select></label>'
-    + '<label class="f">Próximo pago<input name="pago" placeholder="Ej. 10 ene 2027"></label>'
+    + '<label class="f">Plan<select name="plan"><option value="prueba">Prueba gratis — $0</option><option value="normal" selected>Normal — $199/mes</option><option value="premium">Premium — $249/mes</option><option value="personalizado">Personalizado — precio a convenir</option></select></label>'
+    + '<label class="f">Precio mensual (MXN)<input name="precioMensual" type="number" min="0" step="1" placeholder="Vacío = precio del plan"></label>'
+    + '<label class="f">Días de prueba gratis<input name="trialDias" type="number" min="1" max="90" value="' + OWNER_DEFAULTS.trialDiasDefault + '"></label>'
+    + '<label class="f">Día de pago (1–31)<input name="diaPago" type="number" min="1" max="31" placeholder="Sin definir"></label>'
+    + '<label class="f">Zona<input name="zona" maxlength="80" placeholder="Ej. Colonia Centro"></label>'
     + '<label class="f">Sellos para el premio<input name="regla" type="number" min="4" max="15" value="10"></label>'
     + '<label class="f">Premio<input name="premio" value="1 corte gratis"></label>'
     + '<label class="f">Color de su marca<input name="color" type="color" value="#a97e12"></label>'
-    + '</div><div class="btn-row"><button class="btn primary" type="submit">Crear barbería y generar sus módulos</button></div></form>';
+    + '</div><label class="checkrow"><input type="checkbox" name="exclusivo"> Exclusiva en su zona <span class="note">(beneficio del plan Premium)</span></label>'
+    + '<div class="btn-row"><button class="btn primary" type="submit">Crear barbería y generar sus módulos</button></div></form>';
 
   /* --- Barberías generadas --- */
   h += '<div class="sec-head"><h3>Barberías y módulos generados</h3><p>Cada una tiene portal y tarjetas propios</p></div><div class="grid cols2">';
   SHOPS.forEach(function(b){
     var cs = clientsOf(b.slug);
+    /* Opciones de plan del editor: las 4 nuevas siempre; si la barbería
+       tiene un plan viejo, también se muestra (marcado "anterior") para
+       no perderlo y que el dueño pueda migrarla cuando quiera. */
+    var planOpts = [["prueba","Prueba gratis — $0"],["normal","Normal — $199/mes"],["premium","Premium — $249/mes"],["personalizado","Personalizado — precio a convenir"]];
+    if(b.plan==="lanzamiento") planOpts.push(["lanzamiento","Lanzamiento — $199/mes (anterior)"]);
+    if(b.plan==="basico") planOpts.push(["basico","Básico — $299/mes (anterior)"]);
+    if(b.plan==="pro") planOpts.push(["pro","Pro — $499/mes (anterior)"]);
+    var planOptsHTML = planOpts.map(function(o){ return '<option value="'+o[0]+'"'+(b.plan===o[0]?" selected":"")+'>'+o[1]+'</option>'; }).join("");
+    var conflict = (b.exclusivo === true) ? exclusiveConflict(SHOPS, b.slug, b.zona) : null;
     h += '<article class="card"><div class="top"><div style="display:flex;gap:10px"><span class="dot" style="background:'+b.color+'"></span><div>'
       + '<p class="biz-name">'+esc(b.nombre)+'</p><p class="biz-meta">'+esc(b.dueno)+' · '+esc(b.tel)+'<br>'+esc(b.correo)+'</p></div></div>'+estadoPill(b)+'</div>'
-      + '<div class="plan-row"><span class="pill" style="background:var(--surface2)">'+PLANS[b.plan].name+' · '+money(PLANS[b.plan].price)+'/mes</span><span class="pill" style="background:var(--surface2)">Próx. pago: '+esc(b.proximoPago)+'</span>'
+      + '<div class="plan-row"><span class="pill" style="background:var(--surface2)">'+planInfo(b.plan).name+' · '+money(precioMensual(b))+'/mes</span>'
+      + (b.diaPago ? '<span class="pill" style="background:var(--surface2)">Día de pago: '+b.diaPago+'</span>' : (b.proximoPago ? '<span class="pill" style="background:var(--surface2)">Próx. pago: '+esc(b.proximoPago)+'</span>' : ''))
       + (b.plan==="prueba" && b.trialEndsAt ? '<span class="pill" style="background:var(--surface2)">Prueba hasta: '+esc(fmtDate(b.trialEndsAt))+'</span>' : '')
+      + (b.zona ? '<span class="pill" style="background:var(--surface2)">Zona: '+esc(b.zona)+(b.exclusivo===true?' · Exclusiva':'')+'</span>' : '')
       + '</div>'
-      + '<label class="f">Cambiar plan<select data-plan="'+b.slug+'"><option value="prueba"'+(b.plan==="prueba"?" selected":"")+'>Prueba $0</option><option value="lanzamiento"'+(b.plan==="lanzamiento"?" selected":"")+'>Lanzamiento $199</option><option value="basico"'+(b.plan==="basico"?" selected":"")+'>Básico $299</option><option value="pro"'+(b.plan==="pro"?" selected":"")+'>Pro $499</option></select></label>'
+      + (conflict ? '<div class="alert red"><b>Ya hay una barbería exclusiva en esta zona:</b> '+esc(conflict.nombre)+' también es exclusiva en “'+esc(b.zona)+'”. El dueño decide cuál queda.</div>' : '')
+      + '<form class="shop-editor" data-editshop="'+b.slug+'"><div class="form-grid c2">'
+      + '<label class="f">Plan<select name="plan">'+planOptsHTML+'</select></label>'
+      + '<label class="f">Precio mensual (MXN)<input name="precioMensual" type="number" min="0" step="1" value="'+precioMensual(b)+'"><span>Lo que realmente paga al mes.</span></label>'
+      + '<label class="f">Días de prueba gratis<input name="trialDias" type="number" min="1" max="90" value="'+trialDiasOf(b)+'"></label>'
+      + '<label class="f">Día de pago (1–31)<input name="diaPago" type="number" min="1" max="31" value="'+(b.diaPago||"")+'" placeholder="Sin definir"></label>'
+      + '<label class="f">Zona<input name="zona" maxlength="80" value="'+esc(b.zona||"")+'" placeholder="Ej. Colonia Centro"></label>'
+      + '<label class="f">Dueño / encargado<input name="dueno" value="'+esc(b.dueno)+'"></label>'
+      + '<label class="f">Teléfono<input name="tel" value="'+esc(b.tel||"")+'"></label>'
+      + '<label class="f">Sellos para el premio<input name="regla" type="number" min="4" max="15" value="'+b.regla+'"></label>'
+      + '<label class="f">Premio<input name="premio" value="'+esc(b.premio)+'"></label>'
+      + '<label class="f">Color de su marca<input name="color" type="color" value="'+b.color+'"></label>'
+      + '</div><label class="checkrow"><input type="checkbox" name="exclusivo"'+(b.exclusivo===true?" checked":"")+'> Exclusiva en su zona <span class="note">(beneficio del plan Premium)</span></label>'
+      + '<div class="btn-row"><button class="btn primary small" type="submit">Guardar cambios</button></div></form>'
       + '<div class="stat-mini"><div><b>'+cs.length+'</b><span>Clientes</span></div><div><b>'+b.regla+'</b><span>Sellos = premio</span></div><div><b>'+esc(b.premio)+'</b><span>Premio</span></div></div>'
       + '<div class="links-box">'
       + '<div class="row"><span class="lab">Portal del barbero</span><span class="mono">'+esc(fullUrl(portalRoute(b)))+'</span></div>'
@@ -1006,13 +1149,14 @@ async function renderAdmin(){
 
   /* --- Precios --- */
   h += '<div class="sec-head"><h3>Cuánto cobrar por barbero</h3><p>Precios de mercado en México, en pesos</p></div><div class="grid cols3">'
-    + '<div class="card"><p class="biz-name">Lanzamiento</p><p class="biz-meta">Primeros 10 barberos · precio bloqueado</p><div class="kpi" style="box-shadow:none;border:none;padding:10px 0 0"><div class="val">$199<span style="font-size:.9rem;color:var(--muted)">/mes</span></div></div><p class="note">Para entrar rápido a cambio de testimonio y recomendación.</p></div>'
-    + '<div class="card" style="border-color:var(--brass)"><p class="biz-name">Básico · recomendado</p><p class="biz-meta">El plan normal de venta</p><div class="kpi" style="box-shadow:none;border:none;padding:10px 0 0"><div class="val">$299<span style="font-size:.9rem;color:var(--muted)">/mes</span></div></div><p class="note">Anual: $2,990 (10 meses, usa 12). Un corte promedio cuesta $180–$190: con 2 visitas extra al mes, el barbero ya lo pagó.</p></div>'
-    + '<div class="card"><p class="biz-name">Pro</p><p class="biz-meta">Referidos, cupones y multi-sucursal</p><div class="kpi" style="box-shadow:none;border:none;padding:10px 0 0"><div class="val">$499<span style="font-size:.9rem;color:var(--muted)">/mes</span></div></div><p class="note">Compite con Easy Loyalty ($499). La competencia en México cobra $250–$900/mes por sucursal (Tago $350, Fidelip $799).</p></div>'
+    + '<div class="card"><p class="biz-name">Prueba gratis</p><p class="biz-meta">Sin pagar, para que lo pruebe</p><div class="kpi" style="box-shadow:none;border:none;padding:10px 0 0"><div class="val">$0</div></div><p class="note">Tú eliges cuántos días dura su prueba (por defecto ' + OWNER_DEFAULTS.trialDiasDefault + ' días, se cambia en Ajustes del dueño).</p></div>'
+    + '<div class="card" style="border-color:var(--brass)"><p class="biz-name">Normal · recomendado</p><p class="biz-meta">El plan normal de venta</p><div class="kpi" style="box-shadow:none;border:none;padding:10px 0 0"><div class="val">$199<span style="font-size:.9rem;color:var(--muted)">/mes</span></div></div><p class="note">Todo incluido: portal, tarjetas, sellos, referidos, menú y diseño. Un corte promedio cuesta $180–$190: con 2 visitas extra al mes, el barbero ya lo pagó.</p></div>'
+    + '<div class="card"><p class="biz-name">Premium</p><p class="biz-meta">Normal + exclusividad en su zona</p><div class="kpi" style="box-shadow:none;border:none;padding:10px 0 0"><div class="val">$249<span style="font-size:.9rem;color:var(--muted)">/mes</span></div></div><p class="note">Todo lo del Normal y además es la única barbería con el sistema en su zona. Márcalo como “Exclusiva en su zona” en su editor.</p></div>'
+    + '<div class="card"><p class="biz-name">Personalizado</p><p class="biz-meta">Precio de amigos</p><div class="kpi" style="box-shadow:none;border:none;padding:10px 0 0"><div class="val">Tú eliges</div></div><p class="note">Ponle el precio mensual que quieras a esa barbería, desde su editor. El MRR suma lo que realmente paga cada una.</p></div>'
     + '</div>'
-    + '<div class="card" style="margin-top:12px"><p class="biz-name">Tu calculadora</p><div class="stat-mini" style="border:none;margin-top:6px">'
-    + '<div><b>10 barberías</b><span>$2,990 / mes</span></div><div><b>30 barberías</b><span>$8,970 / mes</span></div><div><b>50 barberías</b><span>$14,950 / mes</span></div><div><b>100 barberías</b><span>$29,900 / mes</span></div></div>'
-    + '<p class="note" style="margin-top:10px">Siempre con 14 días gratis sin tarjeta: el barbero lo prueba, ve clientes volver, y después paga.</p></div>';
+    + '<div class="card" style="margin-top:12px"><p class="biz-name">Tu calculadora (con el plan Normal, $199)</p><div class="stat-mini" style="border:none;margin-top:6px">'
+    + '<div><b>10 barberías</b><span>$1,990 / mes</span></div><div><b>30 barberías</b><span>$5,970 / mes</span></div><div><b>50 barberías</b><span>$9,950 / mes</span></div><div><b>100 barberías</b><span>$19,900 / mes</span></div></div>'
+    + '<p class="note" style="margin-top:10px">Siempre con prueba gratis sin tarjeta: el barbero lo prueba, ve clientes volver, y después paga.</p></div>';
 
   document.getElementById("app").innerHTML = h;
   bindAdmin();
@@ -1026,26 +1170,69 @@ function bindAdmin(){
     var nombre=(d.get("nombre")||"").toString().trim(); if(!nombre) return;
     var slug=slugify(nombre), base=slug, n=2;
     while(await getShop(slug)){ slug=base+"-"+(n++); }
-    var plan=(d.get("plan")||"basico").toString();
+    var plan=(d.get("plan")||"normal").toString();
+    if(["prueba","normal","premium","personalizado"].indexOf(plan) < 0) plan = "normal";
+    var trialDias=numField(d, "trialDias", OWNER_DEFAULTS.trialDiasDefault, 1, 90);
+    var diaPagoRaw=(d.get("diaPago")||"").toString().trim();
     var b={ nombre:nombre, dueno:(d.get("dueno")||"").toString(), tel:(d.get("tel")||"").toString(), correo:(d.get("correo")||"").toString(),
-      plan:plan, estado:"activo", proximoPago:(d.get("pago")||"Por definir").toString()||"Por definir",
+      plan:plan, precioMensual: numField(d, "precioMensual", planInfo(plan).price, 0, 100000), estado:"activo",
       slug:slug, acceso:code((nombre.replace(/[^A-Za-z]/g,"").slice(0,3).toUpperCase()||"BAR")), color:(d.get("color")||"#a97e12").toString(),
       regla:Math.max(4,Math.min(15,parseInt(d.get("regla"),10)||10)), premio:(d.get("premio")||"1 corte gratis").toString(),
+      trialDias:trialDias, zona:(d.get("zona")||"").toString().trim().slice(0,80), exclusivo:!!d.get("exclusivo"),
       servicios:[{id:svcId(),nombre:"Corte clásico",precio:190}],
       barberUid:null, barberEmail:"", demo:false, createdAt:serverTimestamp(),
-      trialEndsAt: plan==="prueba" ? Timestamp.fromDate(new Date(Date.now()+14*24*60*60*1000)) : null };
+      trialEndsAt: plan==="prueba" ? trialEndsAtFrom(trialDias) : null };
+    if(diaPagoRaw !== "") b.diaPago = numField(d, "diaPago", null, 1, 31);
     try { await createShopDoc(b); toast("Barbería creada: ya tiene portal y tarjetas"); location.hash = portalRoute(b); }
     catch(err){ toast(errMsg(err)); }
   });
-  document.querySelectorAll("[data-plan]").forEach(function(sel){
-    sel.addEventListener("change", async function(){
-      var b=shopBySlug(sel.getAttribute("data-plan")); if(!b) return;
+  var fd=document.getElementById("formOwnerDefaults");
+  if(fd) fd.addEventListener("submit", async function(e){
+    e.preventDefault();
+    var d=new FormData(fd);
+    var t=numField(d, "trialDiasDefault", 14, 1, 90);
+    try {
+      await setDoc(doc(db, "meta", "app"), {trialDiasDefault: t}, {merge: true});
+      OWNER_DEFAULTS.trialDiasDefault = t;
+      toast("Ajustes del dueño guardados: prueba de " + t + " días por defecto");
+    } catch(err){ toast(errMsg(err)); }
+  });
+  /* Editor por barbería: plan, precio, prueba, día de pago, zona,
+     exclusividad, regla, premio, color, dueño y teléfono. */
+  document.querySelectorAll("[data-editshop]").forEach(function(form){
+    form.addEventListener("submit", async function(e){
+      e.preventDefault();
+      var slug=form.getAttribute("data-editshop");
+      var b=shopBySlug(slug); if(!b) return;
+      var d=new FormData(form);
+      var plan=(d.get("plan")||b.plan).toString();
+      if(["prueba","normal","premium","personalizado","lanzamiento","basico","pro"].indexOf(plan) < 0) plan = b.plan;
+      var trialDias=numField(d, "trialDias", trialDiasOf(b), 1, 90);
+      var diaPagoRaw=(d.get("diaPago")||"").toString().trim();
+      var patch={
+        plan:plan,
+        precioMensual: numField(d, "precioMensual", planInfo(plan).price, 0, 100000),
+        trialDias:trialDias,
+        diaPago: diaPagoRaw === "" ? null : numField(d, "diaPago", null, 1, 31),
+        zona:(d.get("zona")||"").toString().trim().slice(0,80),
+        exclusivo:!!d.get("exclusivo"),
+        regla:Math.max(4,Math.min(15,parseInt(d.get("regla"),10)||b.regla)),
+        premio:(d.get("premio")||b.premio).toString(),
+        color:(d.get("color")||b.color).toString(),
+        dueno:(d.get("dueno")||b.dueno).toString(),
+        tel:(d.get("tel")||"").toString()
+      };
+      /* La prueba se (re)calcula solo si la barbería entra a prueba o si
+         cambiaron sus días: así, guardar otros cambios no alarga la prueba. */
+      if(plan === "prueba" && (b.plan !== "prueba" || trialDias !== trialDiasOf(b))) patch.trialEndsAt = trialEndsAtFrom(trialDias);
+      if(plan !== "prueba" && b.plan === "prueba") patch.trialEndsAt = null;
       try {
-        var patch={plan: sel.value};
-        if(sel.value==="prueba") patch.trialEndsAt = Timestamp.fromDate(new Date(Date.now()+14*24*60*60*1000));
-        await updateShop(b.slug, patch);
-        toast("Plan de "+b.nombre+" actualizado a "+PLANS[sel.value].name); renderAdmin();
-      } catch(err){ toast(errMsg(err)); renderAdmin(); }
+        await updateShop(slug, patch);
+        var conf = patch.exclusivo ? exclusiveConflict(SHOPS, slug, patch.zona) : null;
+        if(conf) toast("Guardado. Ojo: ya hay una barbería exclusiva en esta zona (" + conf.nombre + ").");
+        else toast("Cambios guardados en " + b.nombre);
+        renderAdmin();
+      } catch(err){ toast(errMsg(err)); }
     });
   });
   document.querySelectorAll("[data-estado]").forEach(function(btn){
@@ -1111,13 +1298,17 @@ function bindAdmin(){
       try {
         var slug = slugify(s.nombre), base = slug, n = 2;
         while(await getShop(slug)){ slug = base + "-" + (n++); }
+        /* La prueba dura los días que el dueño tiene puestos por defecto
+           (Ajustes del dueño; default 14). El precio mensual arranca en el
+           precio base de su plan; el dueño lo puede cambiar después. */
+        var trialDias = OWNER_DEFAULTS.trialDiasDefault;
         var b = { nombre: s.nombre, dueno: s.dueno, tel: s.tel, correo: s.correo,
-          plan: s.plan, estado: "activo", proximoPago: "Por definir",
+          plan: s.plan, precioMensual: planInfo(s.plan).price, estado: "activo",
           slug: slug, acceso: code((s.nombre.replace(/[^A-Za-z]/g,"").slice(0,3).toUpperCase()||"BAR")), color: s.color,
-          regla: s.regla, premio: s.premio,
+          regla: s.regla, premio: s.premio, trialDias: trialDias, zona: "", exclusivo: false,
           servicios: [{id: svcId(), nombre: "Corte clásico", precio: 190}],
           barberUid: s.uid, barberEmail: s.correo, demo: false, createdAt: serverTimestamp(),
-          trialEndsAt: s.plan === "prueba" ? Timestamp.fromDate(new Date(Date.now()+14*24*60*60*1000)) : null };
+          trialEndsAt: s.plan === "prueba" ? trialEndsAtFrom(trialDias) : null };
         await createShopDoc(b);
         await setDoc(doc(db, "barberAccounts", s.uid), {slug: slug, email: s.correo, createdAt: serverTimestamp()});
         await updateDoc(doc(db, "solicitudesBarbero", s.uid), {estado: "aprobada", slug: slug});
@@ -1149,7 +1340,7 @@ async function renderPortalHome(){
     if(seq !== ROUTER_SEQ) return;
     var h='<div class="hero"><h2>Portal del <em>barbero</em></h2><p>Como dueño puedes abrir el portal de cualquier barbería. Cada barbero entra al suyo con su correo y contraseña.</p></div><div class="grid cols2">';
     SHOPS.forEach(function(b){
-      h += '<article class="card"><div class="top"><div style="display:flex;gap:10px"><span class="dot" style="background:'+b.color+'"></span><div><p class="biz-name">'+esc(b.nombre)+'</p><p class="biz-meta">'+esc(b.dueno)+' · Plan '+PLANS[b.plan].name+'</p></div></div>'+estadoPill(b)+'</div>'
+      h += '<article class="card"><div class="top"><div style="display:flex;gap:10px"><span class="dot" style="background:'+b.color+'"></span><div><p class="biz-name">'+esc(b.nombre)+'</p><p class="biz-meta">'+esc(b.dueno)+' · Plan '+planInfo(b.plan).name+'</p></div></div>'+estadoPill(b)+'</div>'
         + '<div class="btn-row"><a class="btn primary small" href="'+portalRoute(b)+'">Abrir su portal</a></div></article>';
     });
     h += '</div>';
@@ -1185,7 +1376,7 @@ async function renderPortal(slug){
   var premios = cs.filter(function(c){return c.sellos>=b.regla;}).length;
   var riesgo = cs.filter(function(c){return c.dias>=28;}).length;
 
-  var h='<div class="hero"><h2 style="color:'+b.color+'">'+esc(b.nombre)+'</h2><p>Portal de '+esc(b.dueno)+' · Plan '+PLANS[b.plan].name+' ('+money(PLANS[b.plan].price)+'/mes) · '+estadoPill(b)+' &nbsp;Regla: <b>'+b.regla+' sellos = '+esc(b.premio)+'</b></p>'
+  var h='<div class="hero"><h2 style="color:'+b.color+'">'+esc(b.nombre)+'</h2><p>Portal de '+esc(b.dueno)+' · Plan '+planInfo(b.plan).name+' ('+money(precioMensual(b))+'/mes) · '+estadoPill(b)+' &nbsp;Regla: <b>'+b.regla+' sellos = '+esc(b.premio)+'</b></p>'
     + '<div class="flow"><span><b>RUTA</b> '+esc(fullUrl(portalRoute(b)))+'</span><span><b>ACCESO</b> '+b.acceso+'</span><span><b>TARJETAS</b> '+esc(fullUrl(cardsRoute(b)))+'</span></div>'
     + '<div class="authrow" style="margin-top:14px"><button class="btn small" id="btnLogout">Cerrar sesión</button></div></div>';
 
@@ -1234,6 +1425,15 @@ async function renderPortal(slug){
 
   /* Diseño de tarjeta (solo el barbero de esta barbería y el dueño) */
   var design = getCardDesign(b);
+  /* Tarjeta de subida de imagen de fondo: solo se muestra si Storage está
+     activado (ver STORAGE_ENABLED). Sin bucket, el botón fallaría al subir. */
+  var bgCardHTML = '<div class="card"><div class="sec-head" style="margin:0"><h3 style="font-size:1rem">Imagen de fondo de mi tarjeta</h3></div>'
+    + '<p class="note">Sube una foto o imagen (JPG o PNG, máx. 2 MB). Se muestra detrás de tus sellos con un velo oscuro para que todo se lea bien. Si no subes nada, queda tu color de siempre.</p>'
+    + (b.cardBgUrl ? '<div class="qr-wrap" style="margin-top:10px"><img src="'+esc(b.cardBgUrl)+'" alt="Fondo actual de la tarjeta" style="max-width:220px;border-radius:10px"><span class="cap">Tu imagen actual</span></div>' : '')
+    + '<div class="btn-row"><label class="btn brass" for="cardBgFile" style="cursor:pointer">Elegir imagen…</label>'
+    + (b.cardBgUrl ? '<button class="btn danger small" id="btnRemoveBg" type="button">Quitar imagen</button>' : '')
+    + '</div><input type="file" id="cardBgFile" accept="image/jpeg,image/png,image/webp" style="display:none">'
+    + '<p class="note" id="cardBgStatus"></p></div>';
   h += '<div class="sec-head"><h3>Diseño de mi tarjeta</h3><p>Así la ven tus clientes · se guarda en tu barbería</p></div>'
     + '<div class="grid cols2"><form class="card" id="formCardDesign">'
     + '<div class="sec-head" style="margin:0"><h3 style="font-size:1rem">Temas de un toque</h3></div>'
@@ -1251,12 +1451,16 @@ async function renderPortal(slug){
     + '<option value="moderno"'+(design.style==="moderno"?" selected":"")+'>Moderno</option>'
     + '<option value="oscuro"'+(design.style==="oscuro"?" selected":"")+'>Oscuro</option>'
     + '</select></label>'
+    + '<label class="f" style="margin-top:12px">Fuente de la tarjeta<select name="cardFont">'
+    + Object.keys(CARD_FONTS).map(function(k){ return '<option value="'+k+'"'+(((b.cardFont||"archivo")===k)?" selected":"")+'>'+CARD_FONTS[k].label+'</option>'; }).join("")
+    + '</select></label>'
     + '<label class="checkrow" style="margin-top:12px"><input type="checkbox" name="showMenu"'+(design.showMenu?" checked":"")+'> Mostrar menú en la tarjeta del cliente</label>'
     + '<input type="hidden" name="theme" value="'+design.theme+'">'
     + '<input type="hidden" name="backgroundSet" value="'+(design.backgroundColor?"1":"0")+'">'
     + '<div class="btn-row"><button class="btn primary" type="submit">Guardar diseño</button></div>'
     + '<p class="note">Al guardar, el color principal también se usa en el resto de tu portal. El menú solo se muestra en la tarjeta si activas la casilla.</p>'
     + '</form>'
+    + (STORAGE_ENABLED ? bgCardHTML : '')
     + '<div class="card"><div class="sec-head" style="margin:0"><h3 style="font-size:1rem">Vista previa en vivo</h3></div><div id="designPreview" style="margin-top:12px"></div></div></div>';
 
   /* Sellado rápido: preguntar si trajo a un amigo (apagado = sella solo) */
@@ -1366,7 +1570,7 @@ function bindSvc(b){
 /* ---------- Vista previa y guardado del diseño de tarjeta ---------- */
 function designPreviewHTML(b, design){
   var sample = {nombre:"Cliente ejemplo", tel:"", codigo:"", sellos:6, visitas:8, dias:2, historial:[]};
-  var h = '<div class="loyal style-'+design.style+'" style="background:'+cardBackground(design)+';color:'+design.textColor+';border-radius:'+cardRadius(design)+'">'
+  var h = '<div class="loyal style-'+design.style+'" style="'+cardStyleAttr(design, b)+'">'
     + '<div class="biz">'+esc(b.nombre)+'</div><div class="who">'+esc(sample.nombre)+'</div>'
     + stampsHTML(sample, b, true, design)
     + '<div class="foot"><div><div style="font-size:1.6rem;font-weight:900">6 / '+b.regla+'</div><div style="opacity:.85;font-size:.85rem">sellos · premio: '+esc(b.premio)+'</div></div></div></div>'
@@ -1382,17 +1586,28 @@ function readDesignForm(){
     backgroundColor: (fd.get("backgroundSet")==="1" ? (fd.get("backgroundColor")||"").toString() : ""),
     textColor: (fd.get("textColor")||"#ffffff").toString(),
     style: (fd.get("style")||"clasico").toString(),
-    showMenu: !!fd.get("showMenu")
+    showMenu: !!fd.get("showMenu"),
+    cardFont: (fd.get("cardFont")||"archivo").toString()
   };
 }
 function refreshDesignPreview(b){
   var el = document.getElementById("designPreview"); if(!el) return;
   var d = readDesignForm(); if(!d) return;
-  el.innerHTML = designPreviewHTML(b, d);
+  /* La vista previa usa la fuente elegida en el formulario (aún sin guardar). */
+  var pb = Object.assign({}, b, {cardFont: d.cardFont});
+  el.innerHTML = designPreviewHTML(pb, d);
 }
 function bindCardDesign(b){
   var f = document.getElementById("formCardDesign"); if(!f) return;
   refreshDesignPreview(b);
+  var bgFile = document.getElementById("cardBgFile");
+  if(bgFile) bgFile.addEventListener("change", function(){ uploadCardBg(b, bgFile.files && bgFile.files[0]); bgFile.value = ""; });
+  var bgRemove = document.getElementById("btnRemoveBg");
+  if(bgRemove) bgRemove.addEventListener("click", async function(){
+    if(!await askConfirm("Quitar imagen de fondo", "¿Quitar la imagen de fondo de tu tarjeta? Volverá a tu color de siempre.")) return;
+    try { await updateShop(b.slug, {cardBgUrl: ""}); SHOP.cardBgUrl = ""; toast("Imagen de fondo quitada"); renderPortal(b.slug); }
+    catch(err){ toast(errMsg(err)); }
+  });
   var bgInput = f.querySelector('input[name="backgroundColor"]');
   var bgSet = f.querySelector('input[name="backgroundSet"]');
   if(bgInput && bgSet) bgInput.addEventListener("input", function(){ bgSet.value = "1"; });
@@ -1419,13 +1634,41 @@ function bindCardDesign(b){
   f.addEventListener("submit", async function(e){
     e.preventDefault();
     var d = readDesignForm(); if(!d) return;
+    if(!CARD_FONTS[d.cardFont]) d.cardFont = "archivo";
     try {
-      await updateShop(b.slug, {cardDesign: d, color: d.primaryColor});
-      SHOP.cardDesign = d; SHOP.color = d.primaryColor;
+      await updateShop(b.slug, {cardDesign: d, color: d.primaryColor, cardFont: d.cardFont});
+      SHOP.cardDesign = d; SHOP.color = d.primaryColor; SHOP.cardFont = d.cardFont;
       toast("Diseño de tu tarjeta guardado");
       renderPortal(b.slug);
     } catch(err){ toast(errMsg(err)); }
   });
+}
+/* ---------- Imagen de fondo de la tarjeta (Firebase Storage) ----------
+   El barbero sube una imagen (JPG/PNG/WebP, máx. 2 MB) que se guarda en
+   Storage en card-bg/{slug}/fondo y su URL pública en cardBgUrl.
+   La tarjeta la muestra con un velo oscuro encima (ver cardStyleAttr).
+   Quitar la imagen solo borra la URL de la barbería; el archivo viejo
+   queda en Storage hasta que el dueño lo borre a mano. */
+async function uploadCardBg(b, file){
+  if(!file) return;
+  if(!storage){ toast("Storage no está activado en este proyecto."); return; }
+  if(file.type !== "image/jpeg" && file.type !== "image/png" && file.type !== "image/webp"){
+    toast("Solo se aceptan imágenes JPG, PNG o WebP."); return;
+  }
+  if(file.size > 2*1024*1024){ toast("La imagen pesa más de 2 MB. Elige una más ligera."); return; }
+  var st = document.getElementById("cardBgStatus");
+  if(st) st.textContent = "Subiendo imagen…";
+  try {
+    var snap = await uploadBytes(ref(storage, "card-bg/" + b.slug + "/fondo"), file, {contentType: file.type});
+    var url = await getDownloadURL(snap.ref);
+    await updateShop(b.slug, {cardBgUrl: url});
+    SHOP.cardBgUrl = url;
+    toast("Imagen de fondo guardada");
+    renderPortal(b.slug);
+  } catch(err){
+    if(st) st.textContent = "";
+    toast(errMsg(err));
+  }
 }
 function portalClient(code){
   for(var i=0;i<CLIENTS.length;i++) if(CLIENTS[i].codigo===code) return CLIENTS[i];
@@ -1618,7 +1861,7 @@ async function renderCard(slug, cod){
   var pct=Math.min(100,Math.round(c.sellos/b.regla*100));
   saveMyCard(slug, cod);
   var h='<div class="hero"><h2>Mi tarjeta</h2><p>'+esc(b.nombre)+' · '+esc(fullUrl(cardRoute(c)))+'</p></div><div class="grid cols2">'
-    + '<div class="loyal style-'+design.style+'" style="background:'+cardBackground(design)+';color:'+design.textColor+';border-radius:'+cardRadius(design)+'"><div class="biz">'+esc(b.nombre)+'</div><div class="who">'+esc(c.nombre)+' · '+esc(c.tel)+'</div>'
+    + '<div class="loyal style-'+design.style+'" style="'+cardStyleAttr(design, b)+'"><div class="biz">'+esc(b.nombre)+'</div><div class="who">'+esc(c.nombre)+' · '+esc(c.tel)+'</div>'
     + stampsHTML(c,b,true,design)
     + '<div class="foot"><div><div style="font-size:1.6rem;font-weight:900">'+c.sellos+' / '+b.regla+'</div><div style="opacity:.85;font-size:.85rem">sellos · premio: '+esc(b.premio)+'</div></div>'
     + '<div class="qrbox" id="qrCard" style="width:118px"></div></div></div>'
@@ -1722,6 +1965,15 @@ async function router(){
 }
 window.addEventListener("hashchange",router);
 router();
+</script>
+<script>
+/* PWA: registra el service worker solo en https o localhost. El SW nunca
+   cachea el HTML: solo iconos y manifest, para no servir versiones viejas. */
+if ("serviceWorker" in navigator && (location.protocol === "https:" || location.hostname === "localhost" || location.hostname === "127.0.0.1")) {
+  window.addEventListener("load", function () {
+    navigator.serviceWorker.register("/sw.js").catch(function () {});
+  });
+}
 </script>
 </body>
 </html>
