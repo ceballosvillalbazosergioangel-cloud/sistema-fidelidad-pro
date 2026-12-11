@@ -2101,7 +2101,7 @@ async function renderCard(slug, cod){
   var design = getCardDesign(b);
   var pct=Math.min(100,Math.round(c.sellos/b.regla*100));
   saveMyCard(slug, cod);
-  var h='<div class="hero"><h2>Mi tarjeta</h2><p>'+esc(b.nombre)+' · '+esc(tipoLabel(b))+' · '+esc(fullUrl(cardRoute(c)))+'</p></div><div class="grid cols2">'
+  var h='<div class="hero"><h2>Mi tarjeta</h2><p>'+esc(b.nombre)+' · '+esc(tipoLabel(b))+'</p></div><div class="grid cols2">'
     + '<div class="loyal style-'+design.style+'" style="'+cardStyleAttr(design, b)+'"><div class="biz">'+esc(b.nombre)+'</div><div class="who">'+esc(c.nombre)+' · '+esc(c.tel)+'</div>'
     + stampsHTML(c,b,true,design)
     + '<div class="foot"><div><div style="font-size:1.6rem;font-weight:900">'+c.sellos+' / '+b.regla+'</div><div style="opacity:.85;font-size:.85rem">sellos · premio: '+esc(b.premio)+'</div></div>'
@@ -2109,8 +2109,10 @@ async function renderCard(slug, cod){
     + '<div><div class="card"><p class="biz-name">Tu progreso</p><div class="bar" style="margin-top:12px"><i style="width:'+pct+'%;background:'+design.primaryColor+'"></i></div>'
     + '<p class="note" style="margin-top:10px">'+pct+'% del camino · '+c.visitas+' visitas en total · última visita hace '+c.dias+' días.</p>'
     + clientAlerts(c,b)
-    + '<div class="btn-row"><button class="btn brass" data-dlqr="qrCard" data-name="Tarjeta-'+c.codigo+'.png">Descargar QR de mi tarjeta</button><button class="btn" data-copy="'+esc(qrTextCard(c))+'">Copiar mi enlace + código</button><a class="btn" href="'+cardsRoute(b)+'">Volver a tarjetas</a><button class="btn" data-forget="1">No es mi tarjeta</button></div>'
-    + '<p class="note" style="margin-top:12px">Muestra el QR para sellar en caja: lo escanean con su cámara y tu sello se suma al momento.</p></div>'
+    + '</div>'
+    + '<div class="card acc' + (accIsOpen("opts:" + c.codigo, false) ? " open" : "") + '" style="margin-top:12px">' + accHead("opts:" + c.codigo, false, '<span class="acc-titles"><span class="acc-title">Opciones de mi tarjeta</span><span class="acc-sub">QR, enlace y más</span></span>')
+    + '<div class="acc-body"><div class="btn-row"><button class="btn brass" data-dlqr="qrCard" data-name="Tarjeta-'+c.codigo+'.png">Descargar QR de mi tarjeta</button><button class="btn" data-copy="'+esc(qrTextCard(c))+'">Copiar mi enlace + código</button><a class="btn" href="'+cardsRoute(b)+'">Volver a tarjetas</a><button class="btn" data-forget="1">No es mi tarjeta</button></div>'
+    + '<p class="note" style="margin-top:12px">Muestra el QR para sellar en caja: lo escanean con su cámara y tu sello se suma al momento.</p></div></div>'
     + (design.showMenu ? '<div class="card" style="margin-top:12px"><p class="biz-name">Servicios de '+esc(b.nombre)+'</p>'
     + b.servicios.map(function(s){return '<div class="svc"><span><b>'+esc(s.nombre)+'</b></span><span class="pr">'+money(s.precio)+'</span></div>';}).join("")
     + '</div>' : '')
