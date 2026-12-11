@@ -903,7 +903,7 @@ function renderLogin(kind, slug){
     + '<label class="f">Correo<input required name="email" type="email" placeholder="correo@ejemplo.com" autocomplete="username"></label>'
     + '<label class="f">Contraseña<input required name="password" type="password" placeholder="Tu contraseña" autocomplete="current-password"></label>'
     + '<div class="btn-row"><button class="btn primary" type="submit">Entrar</button></div>'
-    + (kind !== "owner" ? '<p class="note" style="margin-top:10px">¿Tienes un negocio y aún no tienes tu portal? <a href="#/registro-barbero">Regístrate aquí</a> y el dueño aprueba tu registro.</p>' : '')
+    + (kind !== "owner" ? '<p class="note" style="margin-top:10px">¿Tienes un negocio y aún no tienes tu portal? <a href="#/registro-negocio">Regístrate aquí</a> y el dueño aprueba tu registro.</p>' : '')
     + '<p class="note" id="loginErr"></p></form>';
   document.getElementById("app").innerHTML = h;
   document.getElementById("formLogin").addEventListener("submit", async function(e){
@@ -1084,7 +1084,7 @@ async function renderAdmin(){
 
   /* --- Solicitudes de registro de negocios --- */
   var pendientes = SOLICITUDES.filter(function(s){ return s.estado === "pendiente"; });
-  var regUrl = fullUrl("#/registro-barbero");
+  var regUrl = fullUrl("#/registro-negocio");
   h += '<div class="sec-head"><h3>Solicitudes de negocios' + (pendientes.length ? ' <span class="pill" style="background:var(--brass);color:#fff">' + pendientes.length + ' pendiente' + (pendientes.length > 1 ? 's' : '') + '</span>' : '') + '</h3><p>Los negocios se registran solos con tu liga; tú solo aceptas o cancelas</p></div>'
     + '<div class="card"><div class="btn-row" style="margin-top:0"><button class="btn primary small" data-copy="' + esc(regUrl) + '">Copiar liga de registro para negocios</button><span class="mono">' + esc(regUrl) + '</span></div>'
     + '<p class="note" style="margin-top:10px">Manda esta liga solo a los negocios que tú quieras. Si llega alguien que no invitaste, cancela su solicitud y no tendrá el sistema.</p>';
@@ -2028,7 +2028,7 @@ async function router(){
       }
       await renderAdmin();
     }
-    else if(mod==="registro-barbero"){ await renderRegistroBarbero(); }
+    else if(mod==="registro-negocio" || mod==="registro-barbero"){ await renderRegistroBarbero(); }
     else if(mod==="portal"){ if(parts[1]) await renderPortal(parts[1]); else await renderPortalHome(); }
     else if(mod==="tarjeta"){ if(parts[1] && parts[2]) await renderCard(parts[1],parts[2]); else if(parts[1]) await renderCardsHome(parts[1]); else await renderCardsHome(); }
     else if(mod==="sellar"){ if(parts[1] && parts[2]) await renderSell(parts[1],parts[2]); else if(parts[1]) await renderCardsHome(parts[1]); else await renderCardsHome(); }
