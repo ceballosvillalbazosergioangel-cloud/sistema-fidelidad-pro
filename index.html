@@ -919,19 +919,25 @@ function renderFatal(e){
     + '<div class="btn-row"><button class="btn primary" onclick="location.reload()">Reintentar</button><a class="btn" href="#/admin">Ir al panel del dueño</a></div></div>';
   document.getElementById("app").innerHTML = h;
 }
+/* Login de una pantalla concreta: del dueño, o del negocio cuando ya se
+   sabe qué portal es (por ejemplo, al abrir #/portal/{slug} sin sesión).
+   El negocio NUNCA escribe su slug a mano: si no se sabe el slug, se usa
+   el login unificado (#/entrar), que detecta el rol por el correo. */
 function renderLogin(kind, slug){
+  if(kind === "barber" && !slug){ renderUnifiedLogin(); return; }
   var title = kind === "owner" ? "Panel del dueño" : "Portal del negocio";
   var hint = kind === "owner"
     ? "Solo entra el dueño del sistema con su correo y contraseña de Firebase."
     : "Entra con el correo y la contraseña que te dio el dueño del sistema.";
   var h = '<div class="hero"><h2>' + title + '</h2><p>' + hint + '</p></div>'
     + '<form class="card" id="formLogin" style="max-width:520px;margin:0 auto">'
-    + (slug ? '<input type="hidden" name="slug" value="' + esc(slug) + '">' : '')
-    + (kind !== "owner" && !slug ? '<label class="f">Negocio (slug)<span>Es la parte final de tu enlace: /portal/mi-negocio</span><input required name="slug" placeholder="Ej. mi-negocio" autocomplete="off"></label>' : '')
     + '<label class="f">Correo<input required name="email" type="email" placeholder="correo@ejemplo.com" autocomplete="username"></label>'
     + '<label class="f">Contraseña<input required name="password" type="password" placeholder="Tu contraseña" autocomplete="current-password"></label>'
     + '<div class="btn-row"><button class="btn primary" type="submit">Entrar</button></div>'
-    + (kind !== "owner" ? '<p class="note" style="margin-top:10px">¿Tienes un negocio y aún no tienes tu portal? <a href="#/registro-negocio">Regístrate aquí</a> y el dueño aprueba tu registro.</p>' : '')
+    + (kind === "owner"
+        ? '<p class="note" style="margin-top:10px">¿Eres un negocio? <a href="#/entrar">Entra a tu portal</a> con tu correo y contraseña.</p>'
+        : '<p class="note" style="margin-top:10px">¿Eres el dueño del sistema? <a href="#/entrar">Entra aquí</a> con tu correo y contraseña.</p>'
+          + '<p class="note" style="margin-top:10px">¿Tienes un negocio y aún no tienes tu portal? <a href="#/registro-negocio">Regístrate aquí</a> y el dueño aprueba tu registro.</p>')
     + '<p class="note" id="loginErr"></p></form>';
   document.getElementById("app").innerHTML = h;
   document.getElementById("formLogin").addEventListener("submit", async function(e){
@@ -943,12 +949,73 @@ function renderLogin(kind, slug){
     try {
       if(kind === "owner"){ await loginOwner(email, password); toast("Bienvenido, jefe"); location.hash = "#/admin"; }
       else {
-        var s = slug || (d.get("slug")||"").toString().trim();
-        if(!s){ errEl.textContent = "Escribe el slug de tu negocio."; return; }
-        await loginBarber(s, email, password);
+        await loginBarber(slug, email, password);
         toast("Bienvenido a tu portal");
-        location.hash = portalRoute({slug: s});
+        location.hash = portalRoute({slug: slug});
       }
+    } catch(err){ errEl.textContent = errMsg(err); }
+  });
+}
+
+/* ---------- Entrada por rol (pantalla inicial + login unificado) ----------
+   Antes, al abrir la app sin sesión a todo el mundo le salía el login del
+   dueño y un negocio no podía entrar a su portal. Ahora la raíz muestra
+   quién eres (dueño / negocio / cliente) y el login es UNO solo para
+   dueño y negocio: con el correo y la contraseña, la app detecta el rol
+   sola (dueño por su correo; negocio por barberAccounts/{uid}) y te lleva
+   a donde te toca. Los clientes no usan contraseña: entran a su tarjeta
+   por correo o código desde el mostrador. */
+function renderHome(){
+  if(isOwner){ location.hash = "#/admin"; return; }
+  if(myRole === "barber" && mySlug){ location.hash = portalRoute({slug: mySlug}); return; }
+  var h = '<div class="hero"><h2>Sistema <em>Fidelidad Pro</em></h2>'
+    + '<p>Tarjetas de sellos para negocios y sus clientes. Elige quién eres para entrar.</p></div>'
+    + '<div class="grid cols3">'
+    + '<article class="card"><p class="biz-name">Soy el dueño</p><p class="biz-meta">Administro todo el sistema: los negocios, sus planes y las solicitudes.</p><div class="btn-row"><a class="btn primary" href="#/entrar">Entrar como dueño</a></div></article>'
+    + '<article class="card"><p class="biz-name">Soy un negocio</p><p class="biz-meta">Entro a mi portal para sellar tarjetas y ver a mis clientes.</p><div class="btn-row"><a class="btn primary" href="#/entrar">Entrar a mi portal</a></div><p class="note" style="margin-top:10px">¿Aún no tienes tu negocio? <a href="#/registro-negocio">Regístrate aquí</a> y el dueño aprueba tu registro.</p></article>'
+    + '<article class="card"><p class="biz-name">Soy cliente</p><p class="biz-meta">Veo mi tarjeta de sellos y mi premio con mi correo, sin contraseña.</p><div class="btn-row"><a class="btn primary" href="#/tarjeta">Ver mi tarjeta</a></div></article>'
+    + '</div>';
+  document.getElementById("app").innerHTML = h;
+}
+
+function renderUnifiedLogin(){
+  if(isOwner){ location.hash = "#/admin"; return; }
+  if(myRole === "barber" && mySlug){ location.hash = portalRoute({slug: mySlug}); return; }
+  var h;
+  if(currentUser){
+    h = '<div class="hero"><h2>Entrar</h2><p>Esta cuenta no tiene un negocio registrado.</p></div>'
+      + '<div class="card" style="max-width:520px;margin:0 auto"><p class="note">Este correo no tiene un negocio registrado. Regístrate o habla con el dueño del sistema.</p>'
+      + '<div class="btn-row"><a class="btn primary" href="#/registro-negocio">Registrar mi negocio</a><button class="btn" id="btnLogout">Cerrar sesión</button></div></div>';
+  } else {
+    h = '<div class="hero"><h2>Entrar</h2><p>Entra con tu correo y contraseña. Si eres el dueño del sistema o tienes un negocio, el sistema detecta quién eres y te lleva a donde te toca.</p></div>'
+      + '<form class="card" id="formLogin" style="max-width:520px;margin:0 auto">'
+      + '<label class="f">Correo<input required name="email" type="email" placeholder="correo@ejemplo.com" autocomplete="username"></label>'
+      + '<label class="f">Contraseña<input required name="password" type="password" placeholder="Tu contraseña" autocomplete="current-password"></label>'
+      + '<div class="btn-row"><button class="btn primary" type="submit">Entrar</button></div>'
+      + '<p class="note" style="margin-top:10px">¿Tienes un negocio y aún no tienes tu portal? <a href="#/registro-negocio">Regístrate aquí</a> y el dueño aprueba tu registro.</p>'
+      + '<p class="note" style="margin-top:10px"><a href="#/">Volver al inicio</a></p>'
+      + '<p class="note" id="loginErr"></p></form>';
+  }
+  document.getElementById("app").innerHTML = h;
+  var lo = document.getElementById("btnLogout");
+  if(lo) lo.addEventListener("click", logout);
+  var f = document.getElementById("formLogin");
+  if(!f) return;
+  f.addEventListener("submit", async function(e){
+    e.preventDefault();
+    var d = new FormData(e.target);
+    var email = (d.get("email")||"").toString().trim();
+    var password = (d.get("password")||"").toString();
+    var errEl = document.getElementById("loginErr");
+    try {
+      var cred = await signInWithEmailAndPassword(auth, email, password);
+      currentUser = cred.user;
+      isOwner = (cred.user.email || "").toLowerCase() === OWNER_EMAIL;
+      if(isOwner){ toast("Bienvenido, jefe"); location.hash = "#/admin"; return; }
+      var s = await getDoc(doc(db, "barberAccounts", cred.user.uid));
+      if(s.exists() && s.data().slug){ toast("Bienvenido a tu portal"); location.hash = portalRoute({slug: s.data().slug}); return; }
+      await resolveRole();
+      router();
     } catch(err){ errEl.textContent = errMsg(err); }
   });
 }
@@ -2179,8 +2246,8 @@ async function renderSell(slug, cod){
 /* ================= ROUTER ================= */
 async function router(){
   ROUTER_SEQ++;
-  var parts=(location.hash.replace(/^#\/?/,"")||"admin").split("/").filter(Boolean);
-  var mod=parts[0]||"admin";
+  var parts=(location.hash.replace(/^#\/?/,"")||"").split("/").filter(Boolean);
+  var mod=parts[0]||"";
   window.scrollTo(0,0);
   if(!FIREBASE_CONFIGURED){ renderNav(mod); renderNotConfigured(); return; }
   if(firebaseError){ renderNav(mod); renderFatal(firebaseError); return; }
@@ -2188,7 +2255,12 @@ async function router(){
   await resolveRole();
   renderNav(mod);
   try {
-    if(mod==="admin"){
+    if(mod===""){
+      if(isOwner) location.hash = "#/admin";
+      else if(myRole === "barber" && mySlug) location.hash = portalRoute({slug: mySlug});
+      else renderHome();
+    }
+    else if(mod==="admin"){
       if(!currentUser){ renderLogin("owner"); return; }
       if(!isOwner){
         toast("No tienes permiso para ver el panel del dueño");
@@ -2197,6 +2269,7 @@ async function router(){
       }
       await renderAdmin();
     }
+    else if(mod==="entrar"){ renderUnifiedLogin(); }
     else if(mod==="registro-negocio" || mod==="registro-barbero"){ await renderRegistroBarbero(); }
     else if(mod==="portal"){ if(parts[1]) await renderPortal(parts[1]); else await renderPortalHome(); }
     else if(mod==="tarjeta"){ if(parts[1] && parts[2]) await renderCard(parts[1],parts[2]); else if(parts[1]) await renderCardsHome(parts[1]); else await renderCardsHome(); }
@@ -2204,7 +2277,7 @@ async function router(){
     else {
       if(isOwner) await renderAdmin();
       else if(myRole === "barber" && mySlug) location.hash = portalRoute({slug: mySlug});
-      else renderLogin("owner");
+      else renderHome();
     }
   } catch(e){ renderFatal(e); }
 }
