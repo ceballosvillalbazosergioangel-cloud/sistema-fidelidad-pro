@@ -318,6 +318,69 @@ function precioMensual(b){
 }
 /* Días de prueba de un negocio (default 14). */
 function trialDiasOf(b){ return (b && typeof b.trialDias === "number" && b.trialDias >= 1 && b.trialDias <= 90) ? b.trialDias : 14; }
+/* ---------- Cobro domiciliado (Mercado Pago) ----------
+   El link de pago vive en meta/publico (lectura pública, escritura solo
+   del dueño) para que el portal del negocio lo pueda mostrar. Si el doc
+   no existe o no trae link válido, se usa el link por defecto de Sergio.
+   diasGracia y pausaAuto se guardan en meta/app (Ajustes del dueño) y se
+   espejan en meta/publico al guardar, porque el negocio no puede leer
+   meta/app y su portal necesita saber si el servicio está pausado. */
+var LINK_PAGO_DEFAULT = "https://mpago.la/2vUyr4m";
+function linkPagoOf(meta){ var l = meta && typeof meta.linkPago === "string" ? meta.linkPago.trim() : ""; return l.indexOf("https://") === 0 ? l : LINK_PAGO_DEFAULT; }
+function diasGraciaOf(meta){ return (meta && typeof meta.diasGracia === "number" && meta.diasGracia >= 0 && meta.diasGracia <= 30) ? meta.diasGracia : 3; }
+function trialEndDate(b){
+  if(!b || !b.trialEndsAt) return null;
+  try { var d = b.trialEndsAt.toDate ? b.trialEndsAt.toDate() : new Date(b.trialEndsAt); return isNaN(d.getTime()) ? null : d; }
+  catch(e){ return null; }
+}
+/* Estado de la prueba de un negocio (null si no está en prueba o no tiene
+   fecha de fin). pausado = venció + pasaron los días de gracia + el dueño
+   activó la pausa automática. Solo afecta la interfaz del portal: no se
+   borra nada y las tarjetas de los clientes se siguen viendo. */
+function trialInfo(b, meta){
+  if(!b || b.plan !== "prueba") return null;
+  var end = trialEndDate(b); if(!end) return null;
+  var msLeft = end.getTime() - Date.now();
+  var gracia = diasGraciaOf(meta);
+  return {
+    end: end,
+    dias: Math.ceil(msLeft / 86400000),
+    vencida: msLeft <= 0,
+    gracia: gracia,
+    pausado: msLeft <= 0 && !!(meta && meta.pausaAuto === true) && Date.now() > end.getTime() + gracia * 86400000
+  };
+}
+/* Banner de cobro en el portal del negocio en prueba. Solo $199/mes. */
+function cobroBannerHTML(b, meta){
+  var t = trialInfo(b, meta); if(!t) return "";
+  var btn = '<div class="btn-row" style="margin-top:10px"><a class="btn primary small" href="' + esc(linkPagoOf(meta)) + '" target="_blank" rel="noopener">Activar mi plan $199/mes</a></div>';
+  if(t.pausado) return '<div class="alert red" style="margin-top:14px"><b>Servicio pausado:</b> activa tu plan para seguir sellando.' + btn + '</div>';
+  if(t.vencida){
+    var extra = (meta && meta.pausaAuto === true) ? ' Tu servicio se pausará si no activas tu plan.' : '';
+    return '<div class="alert red" style="margin-top:14px"><b>Tu prueba gratis venció</b> el ' + esc(fmtDate(t.end)) + '.' + extra + btn + '</div>';
+  }
+  if(t.dias <= 5) return '<div class="alert gold" style="margin-top:14px"><b>Tu prueba gratis vence en ' + t.dias + ' día' + (t.dias === 1 ? '' : 's') + '</b> (' + esc(fmtDate(t.end)) + '). Activa tu plan y sigue sellando sin interrupción.' + btn + '</div>';
+  return "";
+}
+/* Próxima fecha del día de pago de un negocio que ya paga (null si no
+   tiene día de pago). Si el día no existe en el mes (31 en febrero), se
+   usa el último día del mes. */
+function proximoDiaPago(b){
+  if(!b || typeof b.diaPago !== "number" || b.diaPago < 1 || b.diaPago > 31) return null;
+  var hoy = new Date(); hoy.setHours(0, 0, 0, 0);
+  function fechaEn(anio, mes){ var ultimo = new Date(anio, mes + 1, 0).getDate(); return new Date(anio, mes, Math.min(b.diaPago, ultimo)); }
+  var f = fechaEn(hoy.getFullYear(), hoy.getMonth());
+  if(f < hoy) f = fechaEn(hoy.getFullYear(), hoy.getMonth() + 1);
+  return {fecha: f, dias: Math.round((f - hoy) / 86400000)};
+}
+/* Liga de WhatsApp con mensaje listo (teléfono mexicano de 10 dígitos). */
+function waCobroLink(tel, msg){
+  var d = String(tel || "").replace(/\D/g, "");
+  if(d.length < 10) return "";
+  if(d.length === 10) d = "52" + d;
+  else if(!(d.length === 12 && d.indexOf("52") === 0)) d = "52" + d.slice(-10);
+  return "https://wa.me/" + d + "?text=" + encodeURIComponent(msg);
+}
 /* ---------- Tipos de negocio ----------
    Cada negocio tiene un tipo (campo `tipoNegocio`): la etiqueta que se
    muestra junto a su nombre, el icono de sello de sus tarjetas y el
@@ -669,8 +732,18 @@ async function getOwnerDefaults(){
     var s = await getDoc(doc(db, "meta", "app"));
     var d = s.exists() ? s.data() : {};
     var t = (typeof d.trialDiasDefault === "number" && d.trialDiasDefault >= 1 && d.trialDiasDefault <= 90) ? d.trialDiasDefault : 14;
-    return {trialDiasDefault: t};
-  } catch(e){ return {trialDiasDefault: 14}; }
+    return {trialDiasDefault: t, diasGracia: diasGraciaOf(d), pausaAuto: d.pausaAuto === true};
+  } catch(e){ return {trialDiasDefault: 14, diasGracia: 3, pausaAuto: false}; }
+}
+/* Datos públicos de cobro (meta/publico): link de pago de Mercado Pago y
+   espejo de días de gracia / pausa automática para el portal del negocio.
+   Si el doc no existe todavía, mandan los valores por defecto. */
+async function getPublicMeta(){
+  try {
+    var s = await getDoc(doc(db, "meta", "publico"));
+    var d = s.exists() ? s.data() : {};
+    return {linkPago: linkPagoOf(d), diasGracia: diasGraciaOf(d), pausaAuto: d.pausaAuto === true};
+  } catch(e){ return {linkPago: LINK_PAGO_DEFAULT, diasGracia: 3, pausaAuto: false}; }
 }
 
 /* ============================================================
@@ -920,7 +993,11 @@ async function myBarberSlug(){
 
 /* ---------- Estado compartido de la vista actual ---------- */
 var SHOPS = [], ALLCLIENTS = [], SHOP = null, CLIENTS = [], SOLICITUDES = [];
-var OWNER_DEFAULTS = {trialDiasDefault: 14};
+var OWNER_DEFAULTS = {trialDiasDefault: 14, diasGracia: 3, pausaAuto: false};
+var PUBLIC_META = {linkPago: LINK_PAGO_DEFAULT, diasGracia: 3, pausaAuto: false};
+/* true cuando el portal abierto está pausado por prueba vencida + gracia
+   (solo deshabilita botones en la interfaz; no toca datos). */
+var PORTAL_PAUSADO = false;
 /* Estado de la interfaz del panel del dueño (SOLO presentación, vive en
    memoria del módulo y sobrevive a los re-renderizados del panel; no se
    guarda en localStorage): qué secciones están plegadas/desplegadas, qué
@@ -1249,6 +1326,8 @@ async function renderAdmin(){
   if(seq !== ROUTER_SEQ) return;
   OWNER_DEFAULTS = await getOwnerDefaults();
   if(seq !== ROUTER_SEQ) return;
+  PUBLIC_META = await getPublicMeta();
+  if(seq !== ROUTER_SEQ) return;
   var hasDemo = SHOPS.some(function(b){ return b.demo; });
 
   var activas = SHOPS.filter(function(b){return b.estado==="activo";});
@@ -1309,7 +1388,44 @@ async function renderAdmin(){
   h += '<div class="acc sec' + (accIsOpen("ajustes", false) ? " open" : "") + '">' + accHead("ajustes", false, '<span class="acc-titles"><span class="acc-title">Ajustes del dueño</span><span class="acc-sub">Valores que se usan al crear o aprobar negocios</span></span>')
     + '<div class="acc-body"><form class="card" id="formOwnerDefaults"><div class="form-grid c2">'
     + '<label class="f">Días de prueba gratis por defecto<input name="trialDiasDefault" type="number" min="1" max="90" value="' + OWNER_DEFAULTS.trialDiasDefault + '"><span>Cuando apruebas una solicitud de prueba, su prueba dura estos días.</span></label>'
-    + '</div><div class="btn-row"><button class="btn primary small" type="submit">Guardar ajustes</button></div></form></div></div>';
+    + '<label class="f">Link de pago (Mercado Pago)<input name="linkPago" type="url" value="' + esc(PUBLIC_META.linkPago) + '" placeholder="https://mpago.la/..."><span>El botón "Activar mi plan $199/mes" del portal del negocio abre este link.</span></label>'
+    + '<label class="f">Días de gracia tras vencer la prueba<input name="diasGracia" type="number" min="0" max="30" value="' + OWNER_DEFAULTS.diasGracia + '"><span>Colchón después de que vence la prueba, antes de pausar el servicio.</span></label>'
+    + '</div><label class="checkrow"><input type="checkbox" name="pausaAuto"' + (OWNER_DEFAULTS.pausaAuto ? ' checked' : '') + '> Pausar servicio automáticamente al vencer la prueba + gracia <span class="note">(deja de sellar hasta que pague; las tarjetas se siguen viendo)</span></label>'
+    + '<div class="btn-row"><button class="btn primary small" type="submit">Guardar ajustes</button></div></form></div></div>';
+
+  /* --- Cobros y vencimientos --- */
+  var cobros = [];
+  SHOPS.forEach(function(b){
+    if(b.estado !== "activo") return;
+    var t = trialInfo(b, PUBLIC_META);
+    if(t && (t.vencida || t.dias <= 5)){
+      cobros.push({b: b, orden: t.end.getTime(),
+        detalle: t.vencida ? ("Prueba venció el " + fmtDate(t.end)) : ("Prueba vence el " + fmtDate(t.end) + " (en " + t.dias + " día" + (t.dias === 1 ? "" : "s") + ")"),
+        msg: "Hola " + b.nombre + ", soy Sergio de Sistema Fidelidad Pro. Tu prueba gratis " + (t.vencida ? "venció" : "vence") + " el " + fmtDate(t.end) + ". Activa tu plan de $199/mes aquí: " + linkPagoOf(PUBLIC_META)});
+      return;
+    }
+    if(b.plan !== "prueba"){
+      var p = proximoDiaPago(b);
+      if(p && p.dias <= 3) cobros.push({b: b, orden: p.fecha.getTime(),
+        detalle: "Día de pago: " + fmtDate(p.fecha) + (p.dias === 0 ? " (hoy)" : " (en " + p.dias + " día" + (p.dias === 1 ? "" : "s") + ")"),
+        msg: "Hola " + b.nombre + ", soy Sergio de Sistema Fidelidad Pro. Se acerca tu día de pago (" + fmtDate(p.fecha) + ") de tu plan de $199/mes. Si aún no domicilias tu pago, actívalo aquí: " + linkPagoOf(PUBLIC_META)});
+    }
+  });
+  cobros.sort(function(a, b2){ return a.orden - b2.orden; });
+  h += '<div class="acc sec' + (accIsOpen("cobros", false) ? " open" : "") + '">' + accHead("cobros", false, '<span class="acc-titles"><span class="acc-title">Cobros y vencimientos' + (cobros.length ? ' <span class="pill" style="background:var(--brass);color:#fff">' + cobros.length + '</span>' : '') + '</span><span class="acc-sub">Pruebas por vencer y días de pago cercanos, con WhatsApp listo</span></span>')
+    + '<div class="acc-body"><div class="card">';
+  if(!cobros.length) h += '<div class="empty">Sin vencimientos próximos.</div>';
+  cobros.forEach(function(it){
+    var wa = waCobroLink(it.b.tel, it.msg);
+    h += '<div class="client"><div class="avatar" style="background:' + esc(it.b.color || "#a97e12") + '">' + initials(it.b.nombre) + '</div><div class="info">'
+      + '<span class="nm">' + esc(it.b.nombre) + '</span>'
+      + '<div class="dt">' + esc(it.detalle) + (it.b.tel ? ' · ' + esc(it.b.tel) : '') + '</div>'
+      + '<div class="btn-row" style="margin-top:8px">'
+      + (wa ? '<a class="btn small brass" href="' + esc(wa) + '" target="_blank" rel="noopener">WhatsApp de cobro</a>' : '')
+      + '<button class="btn small" data-copy="' + esc(linkPagoOf(PUBLIC_META)) + '">Copiar link de pago</button>'
+      + '</div></div></div>';
+  });
+  h += '</div></div></div>';
 
   /* --- Alta de negocio --- */
   h += '<div class="acc sec' + (accIsOpen("alta", false) ? " open" : "") + '">' + accHead("alta", false, '<span class="acc-titles"><span class="acc-title">Dar de alta un negocio</span><span class="acc-sub">Al guardar, se generan su portal y sus tarjetas</span></span>')
@@ -1472,10 +1588,19 @@ function bindAdmin(){
     e.preventDefault();
     var d=new FormData(fd);
     var t=numField(d, "trialDiasDefault", 14, 1, 90);
+    var gracia=numField(d, "diasGracia", 3, 0, 30);
+    var pausa=!!d.get("pausaAuto");
+    var link=(d.get("linkPago")||"").toString().trim();
+    if(link && link.indexOf("https://") !== 0){ toast("El link de pago debe empezar con https://"); return; }
+    if(!link) link = LINK_PAGO_DEFAULT;
     try {
-      await setDoc(doc(db, "meta", "app"), {trialDiasDefault: t}, {merge: true});
+      await setDoc(doc(db, "meta", "app"), {trialDiasDefault: t, diasGracia: gracia, pausaAuto: pausa}, {merge: true});
+      await setDoc(doc(db, "meta", "publico"), {linkPago: link, diasGracia: gracia, pausaAuto: pausa}, {merge: true});
       OWNER_DEFAULTS.trialDiasDefault = t;
-      toast("Ajustes del dueño guardados: prueba de " + t + " días por defecto");
+      OWNER_DEFAULTS.diasGracia = gracia;
+      OWNER_DEFAULTS.pausaAuto = pausa;
+      PUBLIC_META = {linkPago: link, diasGracia: gracia, pausaAuto: pausa};
+      toast("Ajustes del dueño guardados");
     } catch(err){ toast(errMsg(err)); }
   });
   /* Editor por negocio: plan, precio, prueba, día de pago, zona,
@@ -1703,6 +1828,10 @@ async function renderPortal(slug){
   SHOP = b;
   CLIENTS = await getClients(slug);
   if(seq !== ROUTER_SEQ) return;
+  PUBLIC_META = await getPublicMeta();
+  if(seq !== ROUTER_SEQ) return;
+  var tInfo = trialInfo(b, PUBLIC_META);
+  PORTAL_PAUSADO = !!(tInfo && tInfo.pausado);
   var cs = CLIENTS;
   var premios = cs.filter(function(c){return c.sellos>=b.regla;}).length;
   var riesgo = cs.filter(function(c){return c.dias>=28;}).length;
@@ -1712,6 +1841,7 @@ async function renderPortal(slug){
     + '<div class="authrow" style="margin-top:14px"><button class="btn small" id="btnLogout">Cerrar sesión</button></div></div>';
 
   if(b.estado!=="activo") h+='<div class="alert red" style="margin-top:14px"><b>Servicio '+b.estado+'.</b> El dueño del sistema debe reactivarlo desde el módulo 01 para seguir sellando.</div>';
+  h += cobroBannerHTML(b, PUBLIC_META);
 
   h += '<div class="kpis">'
     + '<div class="kpi"><div class="lab">Mis clientes</div><div class="val">'+cs.length+'</div><div class="sub">En mi base de datos</div></div>'
@@ -1732,7 +1862,7 @@ async function renderPortal(slug){
     + '<label class="f">Nombre del cliente<input required name="nombre" placeholder="Ej. Iván Torres"></label>'
     + '<label class="f">Correo del cliente<input required type="email" name="email" placeholder="cliente@correo.com" autocomplete="email"></label>'
     + '<label class="f">Teléfono / WhatsApp<input name="tel" placeholder="55 0000 0000"></label>'
-    + '<div class="btn-row"><button class="btn primary" type="submit" '+(b.estado!=="activo"?"disabled":"")+'>Crear su tarjeta</button></div></form></div>';
+    + '<div class="btn-row"><button class="btn primary" type="submit" '+((b.estado!=="activo"||PORTAL_PAUSADO)?"disabled":"")+'>Crear su tarjeta</button></div></form></div>';
 
   /* Mis clientes */
   h += '<div class="sec-head"><h3>Mis clientes</h3><p>Busca, sella y canjea desde aquí</p></div>'
@@ -1825,8 +1955,8 @@ function clientListHTML(b,q){
       + (premioListo ? '<span class="pill" style="background:var(--brass);color:#fff">Premio listo</span>' : '')
       + '<span class="spacer"></span><span class="chev">▾</span></button>'
       + '<span class="client-quick">'
-      + '<button class="btn small primary" data-stamp="1" data-code="'+c.codigo+'" '+(b.estado!=="activo"?"disabled":"")+'>+1 sello</button>'
-      + '<button class="btn small" data-stamp="2" data-code="'+c.codigo+'" '+(b.estado!=="activo"?"disabled":"")+'>Trajo a un amigo · sello doble</button>'
+      + '<button class="btn small primary" data-stamp="1" data-code="'+c.codigo+'" '+((b.estado!=="activo"||PORTAL_PAUSADO)?"disabled":"")+'>+1 sello</button>'
+      + '<button class="btn small" data-stamp="2" data-code="'+c.codigo+'" '+((b.estado!=="activo"||PORTAL_PAUSADO)?"disabled":"")+'>Trajo a un amigo · sello doble</button>'
       + '</span></div>'
       + '<div class="acc-body"><div class="info">'
       + '<div class="dt">'+esc(c.tel)+' · '+c.visitas+' visitas · última hace '+c.dias+' días</div>'
@@ -1834,7 +1964,7 @@ function clientListHTML(b,q){
       + '<div class="dt"><b style="color:var(--ink)">'+c.sellos+' / '+b.regla+' sellos</b></div>'
       + clientAlerts(c,b)
       + '<div class="btn-row" style="margin-top:10px">'
-      + (c.sellos>=b.regla ? '<button class="btn small brass" data-redeem="'+c.codigo+'" '+(b.estado!=="activo"?"disabled":"")+'>Canjear premio</button>' : '')
+      + (c.sellos>=b.regla ? '<button class="btn small brass" data-redeem="'+c.codigo+'" '+((b.estado!=="activo"||PORTAL_PAUSADO)?"disabled":"")+'>Canjear premio</button>' : '')
       + '<a class="btn small" href="'+cardRoute(c)+'">Ver su tarjeta</a>'
       + '<button class="btn small" data-copy="'+esc(qrTextCard(c))+'">Copiar su enlace + código</button>'
       + '<button class="btn small danger" data-delclient="'+c.codigo+'" data-slug="'+b.slug+'">Eliminar</button>'
