@@ -179,7 +179,7 @@ input[type="color"]{padding:4px;height:2.75rem}
 .loyal.style-oscuro{box-shadow:0 18px 40px rgba(0,0,0,.45)}
 .checkrow{display:flex;gap:10px;align-items:center;font-size:.85rem;font-weight:700}
 .checkrow input{width:auto;min-height:1.4rem;accent-color:var(--brass)}
-/* Editor por barbería (panel del dueño): plan, precio, prueba, pago, zona… */
+/* Editor por negocio (panel del dueño): plan, precio, prueba, pago, zona… */
 .shop-editor{margin-top:12px;padding-top:12px;border-top:1px solid var(--line)}
 .shop-editor .checkrow{margin-top:10px}
 .shop-editor .checkrow .note{font-weight:400;color:var(--muted)}
@@ -196,7 +196,7 @@ if (location.hostname === "ceballosvillalbazosergioangel-cloud.github.io") {
   <div class="topbar-in">
     <nav class="modules" id="modNav" aria-label="Módulos del sistema" style="display:none">
       <a href="#/admin" data-mod="admin"><span class="n">01</span> Panel del dueño</a>
-      <a href="#/portal" data-mod="portal"><span class="n">02</span> Portal del barbero</a>
+      <a href="#/portal" data-mod="portal"><span class="n">02</span> Portal del negocio</a>
       <a href="#/tarjeta" data-mod="tarjeta"><span class="n">03</span> Tarjetas</a>
     </nav>
   </div>
@@ -231,10 +231,10 @@ if (location.hostname === "ceballosvillalbazosergioangel-cloud.github.io") {
 
 /* ============================================================
    Fidelidad Pro — 3 módulos en un mismo sistema
-   01 Admin (dueño) · 02 Portal (barbero) · 03 Tarjeta (cliente)
+   01 Admin (dueño) · 02 Portal (negocio) · 03 Tarjeta (cliente)
    Versión migrada a Firebase (Firestore + Auth).
    Los datos ya NO viven en el navegador: viven en Firestore,
-   compartidos en tiempo real entre dueño, barberos y clientes.
+   compartidos en tiempo real entre dueño, negocios y clientes.
    Rutas hash iguales que antes (#/portal/…, #/tarjeta/…).
    Los QR codifican la URL pública COMPLETA del sistema.
    ============================================================ */
@@ -277,34 +277,64 @@ var PLANS = {
   normal:       {name:"Normal",        price:199},
   premium:      {name:"Premium",       price:249},
   personalizado:{name:"Personalizado", price:0},
-  /* Valores viejos (compatibilidad): las barberías que ya los tienen se
-     siguen mostrando y cobrando igual; el dueño puede cambiarlas a un
-     plan nuevo cuando quiera, desde el editor de cada barbería. */
+  /* Valores viejos (compatibilidad): los negocios que ya los tienen se
+     siguen mostrando y cobrando igual; el dueño puede cambiarlo a un
+     plan nuevo cuando quiera, desde el editor de cada negocio. */
   lanzamiento:  {name:"Lanzamiento",   price:199},
   basico:       {name:"Básico",        price:299},
   pro:          {name:"Pro",           price:499}
 };
 /* Nombre y precio base de un plan, viejo o nuevo. */
 function planInfo(plan){ return PLANS[plan] || {name: (plan || "Sin plan"), price: 0}; }
-/* Lo que realmente paga la barbería al mes. Si ya tiene precioMensual
-   guardado, ese manda; si no (barberías viejas), se usa el precio base
+/* Lo que realmente paga el negocio al mes. Si ya tiene precioMensual
+   guardado, ese manda; si no (negocios viejos), se usa el precio base
    de su plan. Así el MRR nunca se rompe por falta del campo. */
 function precioMensual(b){
   if(b && typeof b.precioMensual === "number" && isFinite(b.precioMensual)) return b.precioMensual;
   return planInfo(b && b.plan).price;
 }
-/* Días de prueba de una barbería (default 14). */
+/* Días de prueba de un negocio (default 14). */
 function trialDiasOf(b){ return (b && typeof b.trialDias === "number" && b.trialDias >= 1 && b.trialDias <= 90) ? b.trialDias : 14; }
+/* ---------- Tipos de negocio ----------
+   Cada negocio tiene un tipo (campo `tipoNegocio`): la etiqueta que se
+   muestra junto a su nombre, el icono de sello de sus tarjetas y el
+   premio sugerido al registrarse. Los negocios viejos no tienen el campo
+   y se tratan como barbería. El icono NO es un emoji decorativo: es el
+   sello que se marca en la tarjeta del cliente. */
+var TIPOS_NEGOCIO = {
+  barberia:  {label:"Barbería",     plural:"Barberías",     icono:"✂", premio:"1 corte gratis"},
+  pasteleria:{label:"Pastelería",   plural:"Pastelerías",   icono:"🧁", premio:"1 pastel gratis"},
+  cafeteria: {label:"Cafetería",    plural:"Cafeterías",    icono:"☕", premio:"1 café gratis"},
+  unas:      {label:"Uñas",         plural:"Uñas",          icono:"💅", premio:"1 manicura gratis"},
+  estetica:  {label:"Estética",     plural:"Estéticas",     icono:"✨", premio:"1 facial gratis"},
+  otro:      {label:"Otro negocio", plural:"Otros negocios",icono:"⭐", premio:"1 premio gratis"}
+};
+function tipoNegocioOf(b){ return TIPOS_NEGOCIO[(b && b.tipoNegocio) || "barberia"] || TIPOS_NEGOCIO.barberia; }
+function tipoLabel(b){ return tipoNegocioOf(b).label; }
+function tipoPluralOf(b){ return tipoNegocioOf(b).plural; }
+function tipoOptsHTML(sel){
+  return Object.keys(TIPOS_NEGOCIO).map(function(k){ return '<option value="'+k+'"'+(((sel||"barberia")===k)?" selected":"")+'>'+TIPOS_NEGOCIO[k].label+'</option>'; }).join("");
+}
+/* Servicio inicial al crear un negocio: las barberías nacen con un
+   "Corte clásico" como antes; los demás tipos nacen sin servicios
+   (el dueño agrega su catálogo en el portal). */
+function defaultServicios(tipo){
+  if((tipo || "barberia") === "barberia") return [{id:svcId(),nombre:"Corte clásico",precio:190}];
+  return [];
+}
 /* Zona normalizada para comparar exclusividad (sin mayúsculas ni espacios). */
 function zonaKey(z){ return (z || "").toString().trim().toLowerCase(); }
-/* ¿Ya hay OTRA barbería activa, exclusiva, en esta misma zona? Devuelve
-   esa barbería o null. La zona es solo el nombre que escribe el dueño. */
-function exclusiveConflict(shops, slug, zona){
+/* ¿Ya hay OTRO negocio activo, exclusivo, en esta misma zona Y del mismo
+   tipo? Devuelve ese negocio o null. La zona es solo el nombre que
+   escribe el dueño. Negocios de tipos distintos en la misma zona NO
+   compiten (una pastelería y una barbería no son competencia). */
+function exclusiveConflict(shops, slug, zona, tipo){
   var zk = zonaKey(zona); if(!zk) return null;
+  var tk = (tipo || "barberia").toString();
   for(var i=0;i<shops.length;i++){
     var o = shops[i];
     if(o.slug === slug) continue;
-    if(o.estado === "activo" && o.exclusivo === true && zonaKey(o.zona) === zk) return o;
+    if(o.estado === "activo" && o.exclusivo === true && zonaKey(o.zona) === zk && ((o.tipoNegocio || "barberia") === tk)) return o;
   }
   return null;
 }
@@ -334,7 +364,7 @@ if (auth) {
 
 /* ---------- Rol de la sesión ---------- */
 /* owner: correo del dueño · barber: sesión con doc en barberAccounts
-   (slug de su barbería) · public: sin sesión o sin barbería ligada.
+   (slug de su negocio) · public: sin sesión o sin negocio ligado.
    Se resuelve una vez por sesión y se cachea por uid. */
 var myRole = "public", mySlug = null, roleCacheUid = null;
 async function resolveRole(){
@@ -350,14 +380,14 @@ async function resolveRole(){
 }
 function getRole(){ return myRole; }
 /* Dibuja la navegación 01/02/03 según el rol. Solo el dueño ve pestañas:
-   el barbero tiene un solo módulo y el público ninguno, así que en ambos
+   el negocio tiene un solo módulo y el público ninguno, así que en ambos
    casos la barra se oculta por completo. */
 function renderNav(mod){
   var nav = document.getElementById("modNav"); if(!nav) return;
   if(myRole === "owner"){
     nav.style.display = "";
     nav.innerHTML = '<a href="#/admin" data-mod="admin"><span class="n">01</span> Panel del dueño</a>'
-      + '<a href="#/portal" data-mod="portal"><span class="n">02</span> Portal del barbero</a>'
+      + '<a href="#/portal" data-mod="portal"><span class="n">02</span> Portal del negocio</a>'
       + '<a href="#/tarjeta" data-mod="tarjeta"><span class="n">03</span> Tarjetas</a>';
   } else if(myRole === "barber"){
     nav.style.display = "none";
@@ -379,7 +409,7 @@ function sealRoute(c){ return "#/sellar/" + c.barberia + "/" + c.codigo; }
 
 /* ---------- Tarjeta recordada en este teléfono (sin contraseña) ----------
    Cuando se crea o se abre una tarjeta, el teléfono recuerda qué tarjeta
-   es de cada barbería (mapa {slug: codigo} en localStorage, clave
+   es de cada negocio (mapa {slug: codigo} en localStorage, clave
    sfp_mi_tarjeta). Así, al escanear el QR del mostrador, el cliente
    que regresa abre su tarjeta directo, sin pedirle ningún código. */
 var MY_CARDS_KEY = "sfp_mi_tarjeta";
@@ -512,7 +542,7 @@ function stampsHTML(c,b,light,design){
   var h='<div class="stamps" aria-label="'+c.sellos+' de '+b.regla+' sellos">';
   for(var i=1;i<=b.regla;i++){
     var full=i<=c.sellos;
-    if(full) h+='<span class="stamp full" style="background:'+accent+';border-color:'+accent+'">✂</span>';
+    if(full) h+='<span class="stamp full" style="background:'+accent+';border-color:'+accent+'">'+tipoNegocioOf(b).icono+'</span>';
     else if(design) h+='<span class="stamp" style="color:'+design.textColor+';border-color:color-mix(in srgb,'+design.textColor+' 45%,transparent)">'+i+'</span>';
     else h+='<span class="stamp">'+i+'</span>';
   }
@@ -522,14 +552,14 @@ function clientAlerts(c,b){
   var h="";
   if(c.sellos>=b.regla) h+='<div class="alert green"><b>Premio listo:</b> '+esc(b.premio)+' — puede canjearlo en su próxima visita.</div>';
   else if(c.sellos===b.regla-1) h+='<div class="alert gold"><b>Te falta 1 sello</b> para tu premio: '+esc(b.premio)+'.</div>';
-  if(c.dias>=28) h+='<div class="alert red"><b>'+c.dias+' días sin venir.</b> Aviso sugerido: “¿Repasamos ese fade?”</div>';
+  if(c.dias>=28) h+='<div class="alert red"><b>'+c.dias+' días sin venir.</b> Aviso sugerido: “Te extrañamos, ¿cuándo vienes?”</div>';
   return h;
 }
 
-/* ---------- Diseño de tarjeta (personalizable por el barbero) ---------- */
-/* Se guarda en el doc de la barbería: cardDesign {theme, primaryColor,
+/* ---------- Diseño de tarjeta (personalizable por el negocio) ---------- */
+/* Se guarda en el doc del negocio: cardDesign {theme, primaryColor,
    backgroundColor, textColor, style, showMenu}. El color principal se
-   sincroniza también con el campo `color` de la barbería, para que el
+   sincroniza también con el campo `color` del negocio, para que el
    resto del portal siga usando el mismo color de marca. */
 var CARD_THEMES = {
   dorado:  {label:"Dorado / Negro", primaryColor:"#a97e12", backgroundColor:"#17150f", textColor:"#ffffff", style:"clasico"},
@@ -558,9 +588,9 @@ function cardBackground(design){
 }
 function cardRadius(design){ return design.style === "moderno" ? "10px" : "20px"; }
 
-/* ---------- Fuente de la tarjeta (la elige el barbero) ----------
+/* ---------- Fuente de la tarjeta (la elige el negocio) ----------
    Pilas de fuentes seguras del sistema (sin descargar nada): se guarda
-   solo la clave `cardFont` en la barbería. */
+   solo la clave `cardFont` en el negocio. */
 var CARD_FONTS = {
   archivo:   {label:"Archivo (la del sistema)", stack:"'Archivo', system-ui, sans-serif"},
   georgia:   {label:"Georgia (serif elegante)", stack:"Georgia, 'Times New Roman', serif"},
@@ -574,7 +604,7 @@ function cardFontStack(b){
   return f ? f.stack : CARD_FONTS.archivo.stack;
 }
 /* Estilo completo de la tarjeta: fondo de color o imagen subida por el
-   barbero (con velo oscuro para que sellos y texto sigan legibles),
+   negocio (con velo oscuro para que sellos y texto sigan legibles),
    más la fuente elegida. */
 function cardStyleAttr(design, b){
   var style = "color:" + design.textColor + ";border-radius:" + cardRadius(design) + ";font-family:" + cardFontStack(b) + ";";
@@ -600,9 +630,9 @@ async function getOwnerDefaults(){
 
 /* ============================================================
    CAPA DE DATOS — todo pasa por Firestore.
-   barbershops/{slug}                 → datos de la barbería
+   barbershops/{slug}                 → datos del negocio
    barbershops/{slug}/customers/{code}→ tarjeta de cada cliente
-   barberAccounts/{uid}              → qué barbería es de cada barbero
+   barberAccounts/{uid}              → qué negocio es de cada cuenta
    owners/{uid}                      → perfil del dueño
    meta/app                          → bandera de datos de ejemplo
    ============================================================ */
@@ -632,7 +662,7 @@ async function getAllClients(shops){
   }
   return all;
 }
-/* Solicitudes de registro de barberos (las crea el propio barbero,
+/* Solicitudes de registro de negocios (las crea el propio negocio,
    quedan "pendiente" hasta que el dueño las aprueba o las rechaza). */
 async function getSolicitudes(){
   var snap = await getDocs(collection(db, "solicitudesBarbero"));
@@ -652,8 +682,8 @@ async function createClientDoc(slug, c){
 async function updateClient(slug, cod, patch){
   await updateDoc(doc(db, "barbershops", slug, "customers", cod), patch);
 }
-/* ---------- Correo único por barbería ----------
-   Cada cliente tiene UNA tarjeta por barbería, identificada por su correo.
+/* ---------- Correo único por negocio ----------
+   Cada cliente tiene UNA tarjeta por negocio, identificada por su correo.
    Mapeo: barbershops/{slug}/emails/{correoNormalizado} → {codigo, email}.
    El correo se normaliza (trim + minúsculas) para que no haya duplicados
    por mayúsculas o espacios. */
@@ -690,9 +720,9 @@ async function deleteClientDoc(slug, cod){
   if(c && c.email){ batch.delete(doc(db, "barbershops", slug, "emails", normEmail(c.email))); }
   await batch.commit();
 }
-/* Borra una barbería con todo lo suyo: sus clientes y el registro que
-   liga al barbero con ella (barberAccounts/{barberUid}).
-   NOTA: el usuario de Auth del barbero NO se puede borrar desde la app
+/* Borra un negocio con todo lo suyo: sus clientes y el registro que
+   liga la cuenta con él (barberAccounts/{barberUid}).
+   NOTA: el usuario de Auth del negocio NO se puede borrar desde la app
    web: el SDK de cliente no permite borrar la cuenta de otro usuario.
    Ese usuario queda huérfano y el dueño debe borrarlo a mano en la
    consola de Firebase (Authentication → Usuarios). */
@@ -790,10 +820,10 @@ async function loginBarber(slug, email, password){
   var cred = await signInWithEmailAndPassword(auth, email, password);
   if((cred.user.email || "").toLowerCase() === OWNER_EMAIL) return cred.user;
   var shop = await getShop(slug);
-  if(!shop) { await signOut(auth); throw new Error("Barbería no encontrada."); }
+  if(!shop) { await signOut(auth); throw new Error("Negocio no encontrado."); }
   if(cred.user.uid !== shop.barberUid){
     await signOut(auth);
-    throw new Error("Esa cuenta no es la de esta barbería.");
+    throw new Error("Esa cuenta no es la de este negocio.");
   }
   return cred.user;
 }
@@ -830,7 +860,7 @@ function shopBySlug(slug){ for(var i=0;i<SHOPS.length;i++) if(SHOPS[i].slug===sl
 function clientsOf(slug){ return ALLCLIENTS.filter(function(c){ return c.barberia===slug; }); }
 function exportCSV(slug, shops, clients){
   var S = shops || SHOPS, C = clients || ALLCLIENTS;
-  var rows=[["cliente","codigo","telefono","barberia","sellos","visitas","dias_sin_venir"]];
+  var rows=[["cliente","codigo","telefono","negocio","sellos","visitas","dias_sin_venir"]];
   C.forEach(function(c){ if(slug && c.barberia!==slug) return; var b=null; for(var i=0;i<S.length;i++) if(S[i].slug===c.barberia) b=S[i]; rows.push([c.nombre,c.codigo,c.tel,b?b.nombre:"",c.sellos,c.visitas,c.dias]); });
   var csv=rows.map(function(r){return r.map(function(v){return '"'+String(v).replace(/"/g,'""')+'"';}).join(",");}).join("\n");
   var a=document.createElement("a"); a.href=URL.createObjectURL(new Blob([csv],{type:"text/csv"})); a.download= slug?("clientes-"+slug+".csv"):"base-clientes-fidelidad-pro.csv";
@@ -862,18 +892,18 @@ function renderFatal(e){
   document.getElementById("app").innerHTML = h;
 }
 function renderLogin(kind, slug){
-  var title = kind === "owner" ? "Panel del dueño" : "Portal del barbero";
+  var title = kind === "owner" ? "Panel del dueño" : "Portal del negocio";
   var hint = kind === "owner"
     ? "Solo entra el dueño del sistema con su correo y contraseña de Firebase."
     : "Entra con el correo y la contraseña que te dio el dueño del sistema.";
   var h = '<div class="hero"><h2>' + title + '</h2><p>' + hint + '</p></div>'
     + '<form class="card" id="formLogin" style="max-width:520px;margin:0 auto">'
     + (slug ? '<input type="hidden" name="slug" value="' + esc(slug) + '">' : '')
-    + (kind !== "owner" && !slug ? '<label class="f">Barbería (slug)<span>Es la parte final de tu enlace: /portal/mi-barberia</span><input required name="slug" placeholder="Ej. navaja-co" autocomplete="off"></label>' : '')
+    + (kind !== "owner" && !slug ? '<label class="f">Negocio (slug)<span>Es la parte final de tu enlace: /portal/mi-negocio</span><input required name="slug" placeholder="Ej. mi-negocio" autocomplete="off"></label>' : '')
     + '<label class="f">Correo<input required name="email" type="email" placeholder="correo@ejemplo.com" autocomplete="username"></label>'
     + '<label class="f">Contraseña<input required name="password" type="password" placeholder="Tu contraseña" autocomplete="current-password"></label>'
     + '<div class="btn-row"><button class="btn primary" type="submit">Entrar</button></div>'
-    + (kind !== "owner" ? '<p class="note" style="margin-top:10px">¿Eres barbero y aún no tienes tu barbería? <a href="#/registro-barbero">Regístrate aquí</a> y el dueño aprueba tu registro.</p>' : '')
+    + (kind !== "owner" ? '<p class="note" style="margin-top:10px">¿Tienes un negocio y aún no tienes tu portal? <a href="#/registro-barbero">Regístrate aquí</a> y el dueño aprueba tu registro.</p>' : '')
     + '<p class="note" id="loginErr"></p></form>';
   document.getElementById("app").innerHTML = h;
   document.getElementById("formLogin").addEventListener("submit", async function(e){
@@ -886,7 +916,7 @@ function renderLogin(kind, slug){
       if(kind === "owner"){ await loginOwner(email, password); toast("Bienvenido, jefe"); location.hash = "#/admin"; }
       else {
         var s = slug || (d.get("slug")||"").toString().trim();
-        if(!s){ errEl.textContent = "Escribe el slug de tu barbería."; return; }
+        if(!s){ errEl.textContent = "Escribe el slug de tu negocio."; return; }
         await loginBarber(s, email, password);
         toast("Bienvenido a tu portal");
         location.hash = portalRoute({slug: s});
@@ -895,8 +925,8 @@ function renderLogin(kind, slug){
   });
 }
 
-/* ================= REGISTRO DE BARBEROS (auto-registro) =================
-   El barbero se registra solo con su correo y los datos de su barbería.
+/* ================= REGISTRO DE NEGOCIOS (auto-registro) =================
+   El negocio se registra solo con su correo y sus datos.
    Su solicitud queda "pendiente" hasta que el dueño la aprueba o la
    rechaza desde su panel. No se toca el flujo que ya funciona: el login,
    el portal y las tarjetas siguen exactamente igual. */
@@ -909,15 +939,15 @@ async function renderRegistroBarbero(){
     if(s.exists()){ sol = s.data(); sol.uid = s.id; }
   }
   if(seq !== ROUTER_SEQ) return;
-  var h = '<div class="hero"><h2>Registra tu barbería. <em>Empieza hoy.</em></h2>'
-    + '<p>Regístrate con tu correo y los datos de tu barbería. Tu solicitud llega al dueño del sistema: si te aprueba, entras a tu portal con este mismo correo y contraseña. Sin app que descargar.</p></div>';
+  var h = '<div class="hero"><h2>Registra tu negocio. <em>Empieza hoy.</em></h2>'
+    + '<p>Regístrate con tu correo y los datos de tu negocio. Tu solicitud llega al dueño del sistema: si te aprueba, entras a tu portal con este mismo correo y contraseña. Sin app que descargar.</p></div>';
   if(sol && sol.estado === "pendiente"){
     h += '<div class="card" style="max-width:640px;margin:0 auto"><p class="biz-name">Tu solicitud está en revisión</p>'
-      + '<p class="biz-meta">' + esc(sol.nombre) + ' · ' + esc(sol.dueno) + ' · ' + esc(sol.correo) + '</p>'
+      + '<p class="biz-meta">' + esc(sol.nombre) + ' · ' + esc(tipoLabel(sol)) + ' · ' + esc(sol.dueno) + ' · ' + esc(sol.correo) + '</p>'
       + '<p class="note">El dueño ya recibió tu registro. Cuando te apruebe, entra a tu portal con este correo y tu contraseña.</p>'
       + '<div class="btn-row"><button class="btn" id="btnLogout">Cerrar sesión</button></div></div>';
   } else if(sol && sol.estado === "aprobada"){
-    h += '<div class="card" style="max-width:640px;margin:0 auto"><p class="biz-name">¡Tu barbería fue aprobada!</p>'
+    h += '<div class="card" style="max-width:640px;margin:0 auto"><p class="biz-name">¡Tu negocio fue aprobado!</p>'
       + '<p class="note">Ya puedes entrar a tu portal con este correo y tu contraseña.</p>'
       + '<div class="btn-row"><a class="btn primary" href="' + (sol.slug ? portalRoute({slug: sol.slug}) : '#/portal') + '">Ir a mi portal</a><button class="btn" id="btnLogout">Cerrar sesión</button></div></div>';
   } else if(sol && sol.estado === "rechazada"){
@@ -926,10 +956,11 @@ async function renderRegistroBarbero(){
       + '<div class="btn-row"><button class="btn" id="btnLogout">Cerrar sesión</button></div></div>';
   } else {
     h += '<form class="card" id="formRegBarbero" style="max-width:640px;margin:0 auto"><div class="form-grid c2">'
-      + '<label class="f">Nombre de tu barbería<input required name="nombre" placeholder="Ej. Barbería Los Reyes"></label>'
+      + '<label class="f">Nombre de tu negocio<input required name="nombre" placeholder="Ej. Mi negocio"></label>'
+      + '<label class="f">Tipo de negocio<select name="tipoNegocio">'+tipoOptsHTML("barberia")+'</select><span>El icono de sello y el premio sugerido cambian según tu tipo de negocio.</span></label>'
       + '<label class="f">Dueño / encargado<input required name="dueno" placeholder="Nombre completo"></label>'
       + '<label class="f">Teléfono / WhatsApp<input name="tel" placeholder="55 0000 0000"></label>'
-      + '<label class="f">Tu correo<input required name="correo" type="email" placeholder="correo@barberia.mx"' + (currentUser ? ' value="' + esc(currentUser.email || "") + '" readonly' : '') + '></label>'
+      + '<label class="f">Tu correo<input required name="correo" type="email" placeholder="correo@minegocio.mx"' + (currentUser ? ' value="' + esc(currentUser.email || "") + '" readonly' : '') + '></label>'
       + (currentUser ? '' : '<label class="f">Contraseña (mín. 6 caracteres)<input required name="password" type="password" minlength="6" placeholder="••••••••"></label>')
       + '<label class="f">Plan<select name="plan"><option value="prueba">Prueba gratis</option><option value="normal" selected>Normal — $199/mes</option></select><span>El plan Premium ($249/mes, con exclusividad en tu zona) lo asigna el dueño desde su panel.</span></label>'
       + '<label class="f">Sellos para el premio<input name="regla" type="number" min="4" max="15" value="10"></label>'
@@ -943,6 +974,17 @@ async function renderRegistroBarbero(){
   if(lo) lo.addEventListener("click", logout);
   var f = document.getElementById("formRegBarbero");
   if(!f) return;
+  /* Al elegir el tipo de negocio, el premio se rellena solo con el
+     sugerido de ese tipo (si la persona no lo ha cambiado a mano:
+     una vez que lo edita, ya no se le pisa su texto). */
+  var tipoSelReg = f.querySelector('select[name="tipoNegocio"]');
+  var premioReg = f.querySelector('input[name="premio"]');
+  var premioRegEditado = false;
+  if(premioReg) premioReg.addEventListener("input", function(){ premioRegEditado = true; });
+  if(tipoSelReg && premioReg) tipoSelReg.addEventListener("change", function(){
+    var t = TIPOS_NEGOCIO[tipoSelReg.value] || TIPOS_NEGOCIO.barberia;
+    if(!premioRegEditado) premioReg.value = t.premio;
+  });
   f.addEventListener("submit", async function(e){
     e.preventDefault();
     var d = new FormData(f);
@@ -954,10 +996,12 @@ async function renderRegistroBarbero(){
     var password = (d.get("password")||"").toString();
     var plan = (d.get("plan")||"normal").toString();
     if(plan !== "prueba" && plan !== "normal") plan = "normal"; /* el registro público solo ofrece Prueba gratis y Normal; el Premium lo asigna el dueño */
+    var tipoNegocio = (d.get("tipoNegocio")||"barberia").toString();
+    if(!TIPOS_NEGOCIO[tipoNegocio]) tipoNegocio = "barberia";
     var regla = Math.max(4, Math.min(15, parseInt(d.get("regla"), 10) || 10));
-    var premio = (d.get("premio")||"1 corte gratis").toString();
+    var premio = (d.get("premio")||TIPOS_NEGOCIO[tipoNegocio].premio).toString();
     var color = (d.get("color")||"#a97e12").toString();
-    if(!nombre || !dueno){ errEl.textContent = "Escribe el nombre de tu barbería y el del encargado."; return; }
+    if(!nombre || !dueno){ errEl.textContent = "Escribe el nombre de tu negocio y el del encargado."; return; }
     if(!validEmail(correo)){ errEl.textContent = "Escribe un correo válido."; return; }
     try {
       var uid = currentUser ? currentUser.uid : null;
@@ -975,10 +1019,11 @@ async function renderRegistroBarbero(){
       }
       var old = await getDoc(doc(db, "solicitudesBarbero", uid));
       if(old.exists() && old.data().estado === "pendiente"){ toast("Ya tienes una solicitud en revisión"); router(); return; }
-      if(old.exists() && old.data().estado === "aprobada"){ toast("Tu barbería ya fue aprobada"); router(); return; }
+      if(old.exists() && old.data().estado === "aprobada"){ toast("Tu negocio ya fue aprobado"); router(); return; }
       await setDoc(doc(db, "solicitudesBarbero", uid), {
         nombre: nombre, dueno: dueno, tel: tel, correo: correo, plan: plan,
         regla: regla, premio: premio, color: color, estado: "pendiente",
+        tipoNegocio: tipoNegocio,
         createdAt: serverTimestamp()
       });
       toast("Solicitud enviada: el dueño la revisará");
@@ -993,7 +1038,7 @@ async function renderAdmin(){
   if(!currentUser){ renderLogin("owner"); return; }
   if(!isOwner){
     document.getElementById("app").innerHTML = '<div class="hero"><h2>Sin acceso</h2><p>Esta cuenta no es la del dueño del sistema.</p></div>'
-      + '<div class="card"><p class="note">Sesión: <b>' + esc(currentUser.email || "") + '</b></p><div class="btn-row"><a class="btn primary" href="'+(mySlug ? portalRoute({slug: mySlug}) : "#/portal")+'">Ir a mi portal de barbero</a><button class="btn" id="btnLogout">Cerrar sesión</button></div></div>';
+      + '<div class="card"><p class="note">Sesión: <b>' + esc(currentUser.email || "") + '</b></p><div class="btn-row"><a class="btn primary" href="'+(mySlug ? portalRoute({slug: mySlug}) : "#/portal")+'">Ir al portal de mi negocio</a><button class="btn" id="btnLogout">Cerrar sesión</button></div></div>';
     document.getElementById("btnLogout").addEventListener("click", logout);
     return;
   }
@@ -1009,41 +1054,48 @@ async function renderAdmin(){
   var hasDemo = SHOPS.some(function(b){ return b.demo; });
 
   var activas = SHOPS.filter(function(b){return b.estado==="activo";});
-  /* MRR = suma de lo que realmente paga cada barbería activa (precioMensual;
-     si una barbería vieja no tiene el campo, se usa el precio base de su plan). */
+  /* Contador corregido: "pagando" son las activas con plan distinto de
+     prueba; "en prueba" son las activas con plan prueba; "suspendidos"
+     son las que no están activas. Antes las de prueba se contaban como
+     pagando y no aparecían en ningún lado. */
+  var pagando = activas.filter(function(b){ return b.plan !== "prueba"; });
+  var enPrueba = activas.filter(function(b){ return b.plan === "prueba"; });
+  var suspendidos = SHOPS.filter(function(b){ return b.estado !== "activo"; });
+  /* MRR = suma de lo que realmente paga cada negocio activo (precioMensual;
+     si un negocio viejo no tiene el campo, se usa el precio base de su plan). */
   var mrr = activas.reduce(function(s,b){return s + precioMensual(b);},0);
   var totalClientes = ALLCLIENTS.length;
   var premios = ALLCLIENTS.filter(function(c){var b=shopBySlug(c.barberia);return b && c.sellos>=b.regla;}).length;
   var riesgo = ALLCLIENTS.filter(function(c){return c.dias>=28;}).length;
 
   var h = '<div class="hero"><h2>Tu panel. <em>Tú mandas</em> en todo el sistema.</h2>'
-    + '<p>Desde aquí das de alta barberías, controlas planes, pagos y estados de servicio. Al crear una barbería, el sistema genera automáticamente su portal (módulo 02) y la página de tarjetas de sus clientes (módulo 03), cada una con su ruta y su QR.</p>'
-    + '<div class="flow"><span><b>01</b> Creas la barbería</span><span><b>02</b> Se genera su portal + QR</span><span><b>03</b> Sus clientes ven su tarjeta</span></div>'
+    + '<p>Desde aquí das de alta negocios, controlas planes, pagos y estados de servicio. Al crear un negocio, el sistema genera automáticamente su portal (módulo 02) y la página de tarjetas de sus clientes (módulo 03), cada una con su ruta y su QR.</p>'
+    + '<div class="flow"><span><b>01</b> Creas el negocio</span><span><b>02</b> Se genera su portal + QR</span><span><b>03</b> Sus clientes ven su tarjeta</span></div>'
     + '<div class="authrow" style="margin-top:14px"><span class="note">Sesión: <b>' + esc(currentUser.email || "") + '</b> · Los datos se guardan en Firebase en tiempo real.</span><button class="btn small" id="btnLogout">Cerrar sesión</button></div></div>';
 
-  if(hasDemo) h += '<div class="alert gold" style="margin-top:16px;display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap"><span><b>Datos de ejemplo:</b> las 3 barberías y 6 clientes precargados son de demostración, para que veas cómo se ve el sistema lleno.</span><button class="btn small" data-wipe="1">Borrar ejemplos y empezar limpio</button></div>';
+  if(hasDemo) h += '<div class="alert gold" style="margin-top:16px;display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap"><span><b>Datos de ejemplo:</b> los 3 negocios y 6 clientes precargados son de demostración, para que veas cómo se ve el sistema lleno.</span><button class="btn small" data-wipe="1">Borrar ejemplos y empezar limpio</button></div>';
 
   h += '<div class="kpis">'
-    + '<div class="kpi"><div class="lab">Ingreso mensual (MRR)</div><div class="val">'+money(mrr)+'</div><div class="sub">'+activas.length+' barberías activas pagando</div></div>'
-    + '<div class="kpi"><div class="lab">Barberías</div><div class="val">'+SHOPS.length+'</div><div class="sub">'+SHOPS.filter(function(b){return b.estado!=="activo";}).length+' suspendidas o en prueba</div></div>'
-    + '<div class="kpi"><div class="lab">Clientes finales</div><div class="val">'+totalClientes+'</div><div class="sub">En las bases de datos de tus barberías</div></div>'
+    + '<div class="kpi"><div class="lab">Ingreso mensual (MRR)</div><div class="val">'+money(mrr)+'</div><div class="sub">'+pagando.length+' negocios activos pagando</div></div>'
+    + '<div class="kpi"><div class="lab">Negocios</div><div class="val">'+SHOPS.length+'</div><div class="sub">'+suspendidos.length+' suspendidos · '+enPrueba.length+' en prueba</div></div>'
+    + '<div class="kpi"><div class="lab">Clientes finales</div><div class="val">'+totalClientes+'</div><div class="sub">En las bases de datos de tus negocios</div></div>'
     + '<div class="kpi"><div class="lab">Atención</div><div class="val">'+(premios+riesgo)+'</div><div class="sub">'+premios+' premios por canjear · '+riesgo+' en riesgo (+28 días)</div></div>'
     + '</div>';
 
-  /* --- Solicitudes de registro de barberos --- */
+  /* --- Solicitudes de registro de negocios --- */
   var pendientes = SOLICITUDES.filter(function(s){ return s.estado === "pendiente"; });
   var regUrl = fullUrl("#/registro-barbero");
-  h += '<div class="sec-head"><h3>Solicitudes de barberos' + (pendientes.length ? ' <span class="pill" style="background:var(--brass);color:#fff">' + pendientes.length + ' pendiente' + (pendientes.length > 1 ? 's' : '') + '</span>' : '') + '</h3><p>Los barberos se registran solos con tu liga; tú solo aceptas o cancelas</p></div>'
-    + '<div class="card"><div class="btn-row" style="margin-top:0"><button class="btn primary small" data-copy="' + esc(regUrl) + '">Copiar liga de registro para barberos</button><span class="mono">' + esc(regUrl) + '</span></div>'
-    + '<p class="note" style="margin-top:10px">Manda esta liga solo a los barberos que tú quieras. Si llega alguien que no invitaste, cancela su solicitud y no tendrá el sistema.</p>';
+  h += '<div class="sec-head"><h3>Solicitudes de negocios' + (pendientes.length ? ' <span class="pill" style="background:var(--brass);color:#fff">' + pendientes.length + ' pendiente' + (pendientes.length > 1 ? 's' : '') + '</span>' : '') + '</h3><p>Los negocios se registran solos con tu liga; tú solo aceptas o cancelas</p></div>'
+    + '<div class="card"><div class="btn-row" style="margin-top:0"><button class="btn primary small" data-copy="' + esc(regUrl) + '">Copiar liga de registro para negocios</button><span class="mono">' + esc(regUrl) + '</span></div>'
+    + '<p class="note" style="margin-top:10px">Manda esta liga solo a los negocios que tú quieras. Si llega alguien que no invitaste, cancela su solicitud y no tendrá el sistema.</p>';
   if(!SOLICITUDES.length) h += '<div class="empty">Todavía no hay solicitudes de registro.</div>';
   SOLICITUDES.forEach(function(s){
     h += '<div class="client"><div class="avatar" style="background:' + esc(s.color || "#a97e12") + '">' + initials(s.nombre) + '</div><div class="info">'
       + '<span class="nm">' + esc(s.nombre) + '</span> <span class="pill" style="background:var(--surface2)">' + (s.estado === "pendiente" ? "Pendiente" : s.estado === "aprobada" ? "Aprobada" : "Rechazada") + '</span>'
-      + '<div class="dt">' + esc(s.dueno) + ' · ' + esc(s.tel) + ' · ' + esc(s.correo) + ' · ' + planInfo(s.plan).name + ' · ' + s.regla + ' sellos = ' + esc(s.premio) + '</div>'
+      + '<div class="dt">' + esc(s.dueno) + ' · ' + esc(s.tel) + ' · ' + esc(s.correo) + ' · ' + planInfo(s.plan).name + ' · ' + esc(tipoLabel(s)) + ' · ' + s.regla + ' sellos = ' + esc(s.premio) + '</div>'
       + '<div class="btn-row" style="margin-top:8px">'
       + (s.estado === "pendiente"
-          ? '<button class="btn small brass" data-accept="' + s.uid + '">Aceptar y crear su barbería</button><button class="btn small danger" data-reject="' + s.uid + '">Cancelar solicitud</button>'
+          ? '<button class="btn small brass" data-accept="' + s.uid + '">Aceptar y crear su negocio</button><button class="btn small danger" data-reject="' + s.uid + '">Cancelar solicitud</button>'
           : s.estado === "aprobada" && s.slug
             ? '<a class="btn small" href="' + portalRoute({slug: s.slug}) + '">Ir a su portal</a>'
             : '<button class="btn small danger" data-delsol="' + s.uid + '">Eliminar solicitud</button>')
@@ -1051,19 +1103,20 @@ async function renderAdmin(){
   });
   h += '</div>';
 
-  /* --- Ajustes del dueño (valores por defecto para nuevas barberías) --- */
-  h += '<div class="sec-head"><h3>Ajustes del dueño</h3><p>Valores que se usan al crear o aprobar barberías</p></div>'
+  /* --- Ajustes del dueño (valores por defecto para nuevos negocios) --- */
+  h += '<div class="sec-head"><h3>Ajustes del dueño</h3><p>Valores que se usan al crear o aprobar negocios</p></div>'
     + '<form class="card" id="formOwnerDefaults"><div class="form-grid c2">'
     + '<label class="f">Días de prueba gratis por defecto<input name="trialDiasDefault" type="number" min="1" max="90" value="' + OWNER_DEFAULTS.trialDiasDefault + '"><span>Cuando apruebas una solicitud de prueba, su prueba dura estos días.</span></label>'
     + '</div><div class="btn-row"><button class="btn primary small" type="submit">Guardar ajustes</button></div></form>';
 
-  /* --- Alta de barbería --- */
-  h += '<div class="sec-head"><h3>Dar de alta una barbería</h3><p>Al guardar, se generan su portal y sus tarjetas</p></div>'
+  /* --- Alta de negocio --- */
+  h += '<div class="sec-head"><h3>Dar de alta un negocio</h3><p>Al guardar, se generan su portal y sus tarjetas</p></div>'
     + '<form class="card" id="formBiz"><div class="form-grid c2">'
-    + '<label class="f">Nombre de la barbería<input required name="nombre" placeholder="Ej. Barbería Los Reyes"></label>'
+    + '<label class="f">Nombre del negocio<input required name="nombre" placeholder="Ej. Mi negocio"></label>'
+    + '<label class="f">Tipo de negocio<select name="tipoNegocio">'+tipoOptsHTML("barberia")+'</select><span>El icono de sello y el premio sugerido cambian según el tipo.</span></label>'
     + '<label class="f">Dueño / encargado<input required name="dueno" placeholder="Nombre completo"></label>'
     + '<label class="f">Teléfono / WhatsApp<input name="tel" placeholder="55 0000 0000"></label>'
-    + '<label class="f">Correo<input name="correo" type="email" placeholder="correo@barberia.mx"></label>'
+    + '<label class="f">Correo<input name="correo" type="email" placeholder="correo@minegocio.mx"></label>'
     + '<label class="f">Plan<select name="plan"><option value="prueba">Prueba gratis — $0</option><option value="normal" selected>Normal — $199/mes</option><option value="premium">Premium — $249/mes</option><option value="personalizado">Personalizado — precio a convenir</option></select></label>'
     + '<label class="f">Precio mensual (MXN)<input name="precioMensual" type="number" min="0" step="1" placeholder="Vacío = precio del plan"></label>'
     + '<label class="f">Días de prueba gratis<input name="trialDias" type="number" min="1" max="90" value="' + OWNER_DEFAULTS.trialDiasDefault + '"></label>'
@@ -1073,31 +1126,33 @@ async function renderAdmin(){
     + '<label class="f">Premio<input name="premio" value="1 corte gratis"></label>'
     + '<label class="f">Color de su marca<input name="color" type="color" value="#a97e12"></label>'
     + '</div><label class="checkrow"><input type="checkbox" name="exclusivo"> Exclusiva en su zona <span class="note">(beneficio del plan Premium)</span></label>'
-    + '<div class="btn-row"><button class="btn primary" type="submit">Crear barbería y generar sus módulos</button></div></form>';
+    + '<div class="btn-row"><button class="btn primary" type="submit">Crear negocio y generar sus módulos</button></div></form>';
 
-  /* --- Barberías generadas --- */
-  h += '<div class="sec-head"><h3>Barberías y módulos generados</h3><p>Cada una tiene portal y tarjetas propios</p></div><div class="grid cols2">';
+  /* --- Negocios generados --- */
+  h += '<div class="sec-head"><h3>Negocios y módulos generados</h3><p>Cada uno tiene portal y tarjetas propios</p></div><div class="grid cols2">';
   SHOPS.forEach(function(b){
     var cs = clientsOf(b.slug);
-    /* Opciones de plan del editor: las 4 nuevas siempre; si la barbería
+    /* Opciones de plan del editor: las 4 nuevas siempre; si el negocio
        tiene un plan viejo, también se muestra (marcado "anterior") para
-       no perderlo y que el dueño pueda migrarla cuando quiera. */
+       no perderlo y que el dueño pueda migrarlo cuando quiera. */
     var planOpts = [["prueba","Prueba gratis — $0"],["normal","Normal — $199/mes"],["premium","Premium — $249/mes"],["personalizado","Personalizado — precio a convenir"]];
     if(b.plan==="lanzamiento") planOpts.push(["lanzamiento","Lanzamiento — $199/mes (anterior)"]);
     if(b.plan==="basico") planOpts.push(["basico","Básico — $299/mes (anterior)"]);
     if(b.plan==="pro") planOpts.push(["pro","Pro — $499/mes (anterior)"]);
     var planOptsHTML = planOpts.map(function(o){ return '<option value="'+o[0]+'"'+(b.plan===o[0]?" selected":"")+'>'+o[1]+'</option>'; }).join("");
-    var conflict = (b.exclusivo === true) ? exclusiveConflict(SHOPS, b.slug, b.zona) : null;
+    var tipoOptsEditHTML = tipoOptsHTML(b.tipoNegocio);
+    var conflict = (b.exclusivo === true) ? exclusiveConflict(SHOPS, b.slug, b.zona, b.tipoNegocio) : null;
     h += '<article class="card"><div class="top"><div style="display:flex;gap:10px"><span class="dot" style="background:'+b.color+'"></span><div>'
       + '<p class="biz-name">'+esc(b.nombre)+'</p><p class="biz-meta">'+esc(b.dueno)+' · '+esc(b.tel)+'<br>'+esc(b.correo)+'</p></div></div>'+estadoPill(b)+'</div>'
-      + '<div class="plan-row"><span class="pill" style="background:var(--surface2)">'+planInfo(b.plan).name+' · '+money(precioMensual(b))+'/mes</span>'
+      + '<div class="plan-row"><span class="pill" style="background:var(--surface2)">'+esc(tipoLabel(b))+'</span><span class="pill" style="background:var(--surface2)">'+planInfo(b.plan).name+' · '+money(precioMensual(b))+'/mes</span>'
       + (b.diaPago ? '<span class="pill" style="background:var(--surface2)">Día de pago: '+b.diaPago+'</span>' : (b.proximoPago ? '<span class="pill" style="background:var(--surface2)">Próx. pago: '+esc(b.proximoPago)+'</span>' : ''))
       + (b.plan==="prueba" && b.trialEndsAt ? '<span class="pill" style="background:var(--surface2)">Prueba hasta: '+esc(fmtDate(b.trialEndsAt))+'</span>' : '')
       + (b.zona ? '<span class="pill" style="background:var(--surface2)">Zona: '+esc(b.zona)+(b.exclusivo===true?' · Exclusiva':'')+'</span>' : '')
       + '</div>'
-      + (conflict ? '<div class="alert red"><b>Ya hay una barbería exclusiva en esta zona:</b> '+esc(conflict.nombre)+' también es exclusiva en “'+esc(b.zona)+'”. El dueño decide cuál queda.</div>' : '')
+      + (conflict ? '<div class="alert red"><b>Ya hay un negocio exclusivo en esta zona:</b> '+esc(conflict.nombre)+' también es exclusivo en “'+esc(b.zona)+'” ('+esc(tipoPluralOf(conflict))+'). El dueño decide cuál queda.</div>' : '')
       + '<form class="shop-editor" data-editshop="'+b.slug+'"><div class="form-grid c2">'
       + '<label class="f">Plan<select name="plan">'+planOptsHTML+'</select></label>'
+      + '<label class="f">Tipo de negocio<select name="tipoNegocio">'+tipoOptsEditHTML+'</select></label>'
       + '<label class="f">Precio mensual (MXN)<input name="precioMensual" type="number" min="0" step="1" value="'+precioMensual(b)+'"><span>Lo que realmente paga al mes.</span></label>'
       + '<label class="f">Días de prueba gratis<input name="trialDias" type="number" min="1" max="90" value="'+trialDiasOf(b)+'"></label>'
       + '<label class="f">Día de pago (1–31)<input name="diaPago" type="number" min="1" max="31" value="'+(b.diaPago||"")+'" placeholder="Sin definir"></label>'
@@ -1111,11 +1166,11 @@ async function renderAdmin(){
       + '<div class="btn-row"><button class="btn primary small" type="submit">Guardar cambios</button></div></form>'
       + '<div class="stat-mini"><div><b>'+cs.length+'</b><span>Clientes</span></div><div><b>'+b.regla+'</b><span>Sellos = premio</span></div><div><b>'+esc(b.premio)+'</b><span>Premio</span></div></div>'
       + '<div class="links-box">'
-      + '<div class="row"><span class="lab">Portal del barbero</span><span class="mono">'+esc(fullUrl(portalRoute(b)))+'</span></div>'
+      + '<div class="row"><span class="lab">Portal del negocio</span><span class="mono">'+esc(fullUrl(portalRoute(b)))+'</span></div>'
       + '<div class="row"><span class="lab">Tarjetas de sus clientes</span><span class="mono">'+esc(fullUrl(cardsRoute(b)))+'</span></div>'
       + '<div class="row"><span class="lab">Código de acceso del portal</span><span class="mono">'+b.acceso+'</span></div>'
       + '</div>'
-      + '<div class="qr-wrap" style="margin-top:14px"><div class="qrbox" id="qrA-'+b.slug+'" style="width:132px"></div><span class="cap">QR de esta barbería → su página de tarjetas<br><span class="mono">'+esc(fullUrl(cardsRoute(b)))+'</span></span></div>'
+      + '<div class="qr-wrap" style="margin-top:14px"><div class="qrbox" id="qrA-'+b.slug+'" style="width:132px"></div><span class="cap">QR de este negocio → su página de tarjetas<br><span class="mono">'+esc(fullUrl(cardsRoute(b)))+'</span></span></div>'
       + '<div class="btn-row">'
       + '<a class="btn primary small" href="'+portalRoute(b)+'">Abrir su portal</a>'
       + '<a class="btn small" href="'+cardsRoute(b)+'">Ver sus tarjetas</a>'
@@ -1125,19 +1180,19 @@ async function renderAdmin(){
       + (b.estado==="activo"
           ? '<button class="btn small" data-estado="suspendido" data-slug="'+b.slug+'">Suspender servicio</button><button class="btn small danger" data-estado="cancelado" data-slug="'+b.slug+'">Cancelar servicio</button>'
           : '<button class="btn small brass" data-estado="activo" data-slug="'+b.slug+'">Activar servicio</button>')
-      + '<button class="btn small danger" data-delshop="'+b.slug+'">Eliminar barbería</button>'
+      + '<button class="btn small danger" data-delshop="'+b.slug+'">Eliminar negocio</button>'
       + '</div>'
-      /* --- Acceso del barbero --- */
-      + '<div class="links-box" style="margin-top:12px"><div class="row"><span class="lab">Acceso del barbero</span></div>'
+      /* --- Acceso del negocio --- */
+      + '<div class="links-box" style="margin-top:12px"><div class="row"><span class="lab">Acceso del negocio</span></div>'
       + (b.barberUid
           ? '<div class="row"><span class="mono">'+esc(b.barberEmail||"")+'</span><button class="btn small" data-resetpw="'+esc(b.barberEmail||"")+'">Enviar restablecimiento de contraseña</button></div>'
-          : '<form data-barber="'+b.slug+'" style="display:grid;gap:8px;width:100%"><label class="f">Correo del barbero<input required name="email" type="email" placeholder="barbero@correo.com"></label><label class="f">Contraseña temporal (mín. 6 caracteres)<input required name="password" type="password" minlength="6" placeholder="••••••••"></label><div class="btn-row" style="margin-top:0"><button class="btn small primary" type="submit">Crear cuenta del barbero</button></div><span class="note">Con ese correo y contraseña entra a su portal. La contraseña se la cambia él después.</span></form>')
+          : '<form data-barber="'+b.slug+'" style="display:grid;gap:8px;width:100%"><label class="f">Correo del negocio<input required name="email" type="email" placeholder="correo@negocio.com"></label><label class="f">Contraseña temporal (mín. 6 caracteres)<input required name="password" type="password" minlength="6" placeholder="••••••••"></label><div class="btn-row" style="margin-top:0"><button class="btn small primary" type="submit">Crear cuenta del negocio</button></div><span class="note">Con ese correo y contraseña entra a su portal. La contraseña se la cambia después.</span></form>')
       + '</div></article>';
   });
   h += '</div>';
 
   /* --- Base global de clientes finales --- */
-  h += '<div class="sec-head"><h3>Base de datos global de clientes finales</h3><p>Todos los clientes de todas tus barberías</p></div><div class="card">';
+  h += '<div class="sec-head"><h3>Base de datos global de clientes finales</h3><p>Todos los clientes de todos tus negocios</p></div><div class="card">';
   if(!ALLCLIENTS.length) h += '<div class="empty">Todavía no hay clientes finales registrados.</div>';
   ALLCLIENTS.forEach(function(c){ var b=shopBySlug(c.barberia); if(!b) return;
     h += '<div class="client"><div class="avatar" style="background:'+b.color+'">'+initials(c.nombre)+'</div><div class="info">'
@@ -1148,15 +1203,15 @@ async function renderAdmin(){
   h += '<div class="btn-row"><button class="btn" data-export="all">Exportar base completa (CSV)</button></div></div>';
 
   /* --- Precios --- */
-  h += '<div class="sec-head"><h3>Cuánto cobrar por barbero</h3><p>Precios de mercado en México, en pesos</p></div><div class="grid cols3">'
+  h += '<div class="sec-head"><h3>Cuánto cobrar por negocio</h3><p>Precios de mercado en México, en pesos</p></div><div class="grid cols3">'
     + '<div class="card"><p class="biz-name">Prueba gratis</p><p class="biz-meta">Sin pagar, para que lo pruebe</p><div class="kpi" style="box-shadow:none;border:none;padding:10px 0 0"><div class="val">$0</div></div><p class="note">Tú eliges cuántos días dura su prueba (por defecto ' + OWNER_DEFAULTS.trialDiasDefault + ' días, se cambia en Ajustes del dueño).</p></div>'
-    + '<div class="card" style="border-color:var(--brass)"><p class="biz-name">Normal · recomendado</p><p class="biz-meta">El plan normal de venta</p><div class="kpi" style="box-shadow:none;border:none;padding:10px 0 0"><div class="val">$199<span style="font-size:.9rem;color:var(--muted)">/mes</span></div></div><p class="note">Todo incluido: portal, tarjetas, sellos, referidos, menú y diseño. Un corte promedio cuesta $180–$190: con 2 visitas extra al mes, el barbero ya lo pagó.</p></div>'
-    + '<div class="card"><p class="biz-name">Premium</p><p class="biz-meta">Normal + exclusividad en su zona</p><div class="kpi" style="box-shadow:none;border:none;padding:10px 0 0"><div class="val">$249<span style="font-size:.9rem;color:var(--muted)">/mes</span></div></div><p class="note">Todo lo del Normal y además es la única barbería con el sistema en su zona. Márcalo como “Exclusiva en su zona” en su editor.</p></div>'
-    + '<div class="card"><p class="biz-name">Personalizado</p><p class="biz-meta">Precio de amigos</p><div class="kpi" style="box-shadow:none;border:none;padding:10px 0 0"><div class="val">Tú eliges</div></div><p class="note">Ponle el precio mensual que quieras a esa barbería, desde su editor. El MRR suma lo que realmente paga cada una.</p></div>'
+    + '<div class="card" style="border-color:var(--brass)"><p class="biz-name">Normal · recomendado</p><p class="biz-meta">El plan normal de venta</p><div class="kpi" style="box-shadow:none;border:none;padding:10px 0 0"><div class="val">$199<span style="font-size:.9rem;color:var(--muted)">/mes</span></div></div><p class="note">Todo incluido: portal, tarjetas, sellos, referidos, menú y diseño. Un servicio promedio cuesta $180–$190: con 2 visitas extra al mes, el negocio ya lo pagó.</p></div>'
+    + '<div class="card"><p class="biz-name">Premium</p><p class="biz-meta">Normal + exclusividad en su zona</p><div class="kpi" style="box-shadow:none;border:none;padding:10px 0 0"><div class="val">$249<span style="font-size:.9rem;color:var(--muted)">/mes</span></div></div><p class="note">Todo lo del Normal y además es el único negocio de su tipo con el sistema en su zona. Márcalo como “Exclusiva en su zona” en su editor.</p></div>'
+    + '<div class="card"><p class="biz-name">Personalizado</p><p class="biz-meta">Precio de amigos</p><div class="kpi" style="box-shadow:none;border:none;padding:10px 0 0"><div class="val">Tú eliges</div></div><p class="note">Ponle el precio mensual que quieras a ese negocio, desde su editor. El MRR suma lo que realmente paga cada uno.</p></div>'
     + '</div>'
     + '<div class="card" style="margin-top:12px"><p class="biz-name">Tu calculadora (con el plan Normal, $199)</p><div class="stat-mini" style="border:none;margin-top:6px">'
-    + '<div><b>10 barberías</b><span>$1,990 / mes</span></div><div><b>30 barberías</b><span>$5,970 / mes</span></div><div><b>50 barberías</b><span>$9,950 / mes</span></div><div><b>100 barberías</b><span>$19,900 / mes</span></div></div>'
-    + '<p class="note" style="margin-top:10px">Siempre con prueba gratis sin tarjeta: el barbero lo prueba, ve clientes volver, y después paga.</p></div>';
+    + '<div><b>10 negocios</b><span>$1,990 / mes</span></div><div><b>30 negocios</b><span>$5,970 / mes</span></div><div><b>50 negocios</b><span>$9,950 / mes</span></div><div><b>100 negocios</b><span>$19,900 / mes</span></div></div>'
+    + '<p class="note" style="margin-top:10px">Siempre con prueba gratis sin tarjeta: el negocio lo prueba, ve clientes volver, y después paga.</p></div>';
 
   document.getElementById("app").innerHTML = h;
   bindAdmin();
@@ -1172,19 +1227,32 @@ function bindAdmin(){
     while(await getShop(slug)){ slug=base+"-"+(n++); }
     var plan=(d.get("plan")||"normal").toString();
     if(["prueba","normal","premium","personalizado"].indexOf(plan) < 0) plan = "normal";
+    var tipoNegocio=(d.get("tipoNegocio")||"barberia").toString();
+    if(!TIPOS_NEGOCIO[tipoNegocio]) tipoNegocio = "barberia";
     var trialDias=numField(d, "trialDias", OWNER_DEFAULTS.trialDiasDefault, 1, 90);
     var diaPagoRaw=(d.get("diaPago")||"").toString().trim();
     var b={ nombre:nombre, dueno:(d.get("dueno")||"").toString(), tel:(d.get("tel")||"").toString(), correo:(d.get("correo")||"").toString(),
       plan:plan, precioMensual: numField(d, "precioMensual", planInfo(plan).price, 0, 100000), estado:"activo",
       slug:slug, acceso:code((nombre.replace(/[^A-Za-z]/g,"").slice(0,3).toUpperCase()||"BAR")), color:(d.get("color")||"#a97e12").toString(),
-      regla:Math.max(4,Math.min(15,parseInt(d.get("regla"),10)||10)), premio:(d.get("premio")||"1 corte gratis").toString(),
+      regla:Math.max(4,Math.min(15,parseInt(d.get("regla"),10)||10)), premio:(d.get("premio")||TIPOS_NEGOCIO[tipoNegocio].premio).toString(),
       trialDias:trialDias, zona:(d.get("zona")||"").toString().trim().slice(0,80), exclusivo:!!d.get("exclusivo"),
-      servicios:[{id:svcId(),nombre:"Corte clásico",precio:190}],
+      tipoNegocio:tipoNegocio,
+      servicios:defaultServicios(tipoNegocio),
       barberUid:null, barberEmail:"", demo:false, createdAt:serverTimestamp(),
       trialEndsAt: plan==="prueba" ? trialEndsAtFrom(trialDias) : null };
     if(diaPagoRaw !== "") b.diaPago = numField(d, "diaPago", null, 1, 31);
-    try { await createShopDoc(b); toast("Barbería creada: ya tiene portal y tarjetas"); location.hash = portalRoute(b); }
+    try { await createShopDoc(b); toast("Negocio creado: ya tiene portal y tarjetas"); location.hash = portalRoute(b); }
     catch(err){ toast(errMsg(err)); }
+  });
+  /* Tipo de negocio en el alta manual: igual que en el registro, el premio
+     se rellena solo con el sugerido del tipo si no se ha editado a mano. */
+  var tipoSelBiz = f ? f.querySelector('select[name="tipoNegocio"]') : null;
+  var premioBiz = f ? f.querySelector('input[name="premio"]') : null;
+  var premioBizEditado = false;
+  if(premioBiz) premioBiz.addEventListener("input", function(){ premioBizEditado = true; });
+  if(tipoSelBiz && premioBiz) tipoSelBiz.addEventListener("change", function(){
+    var t = TIPOS_NEGOCIO[tipoSelBiz.value] || TIPOS_NEGOCIO.barberia;
+    if(!premioBizEditado) premioBiz.value = t.premio;
   });
   var fd=document.getElementById("formOwnerDefaults");
   if(fd) fd.addEventListener("submit", async function(e){
@@ -1197,7 +1265,7 @@ function bindAdmin(){
       toast("Ajustes del dueño guardados: prueba de " + t + " días por defecto");
     } catch(err){ toast(errMsg(err)); }
   });
-  /* Editor por barbería: plan, precio, prueba, día de pago, zona,
+  /* Editor por negocio: plan, precio, prueba, día de pago, zona,
      exclusividad, regla, premio, color, dueño y teléfono. */
   document.querySelectorAll("[data-editshop]").forEach(function(form){
     form.addEventListener("submit", async function(e){
@@ -1207,10 +1275,13 @@ function bindAdmin(){
       var d=new FormData(form);
       var plan=(d.get("plan")||b.plan).toString();
       if(["prueba","normal","premium","personalizado","lanzamiento","basico","pro"].indexOf(plan) < 0) plan = b.plan;
+      var tipoNegocio=(d.get("tipoNegocio")||b.tipoNegocio||"barberia").toString();
+      if(!TIPOS_NEGOCIO[tipoNegocio]) tipoNegocio = b.tipoNegocio || "barberia";
       var trialDias=numField(d, "trialDias", trialDiasOf(b), 1, 90);
       var diaPagoRaw=(d.get("diaPago")||"").toString().trim();
       var patch={
         plan:plan,
+        tipoNegocio:tipoNegocio,
         precioMensual: numField(d, "precioMensual", planInfo(plan).price, 0, 100000),
         trialDias:trialDias,
         diaPago: diaPagoRaw === "" ? null : numField(d, "diaPago", null, 1, 31),
@@ -1222,14 +1293,14 @@ function bindAdmin(){
         dueno:(d.get("dueno")||b.dueno).toString(),
         tel:(d.get("tel")||"").toString()
       };
-      /* La prueba se (re)calcula solo si la barbería entra a prueba o si
+      /* La prueba se (re)calcula solo si el negocio entra a prueba o si
          cambiaron sus días: así, guardar otros cambios no alarga la prueba. */
       if(plan === "prueba" && (b.plan !== "prueba" || trialDias !== trialDiasOf(b))) patch.trialEndsAt = trialEndsAtFrom(trialDias);
       if(plan !== "prueba" && b.plan === "prueba") patch.trialEndsAt = null;
       try {
         await updateShop(slug, patch);
-        var conf = patch.exclusivo ? exclusiveConflict(SHOPS, slug, patch.zona) : null;
-        if(conf) toast("Guardado. Ojo: ya hay una barbería exclusiva en esta zona (" + conf.nombre + ").");
+        var conf = patch.exclusivo ? exclusiveConflict(SHOPS, slug, patch.zona, patch.tipoNegocio) : null;
+        if(conf) toast("Guardado. Ojo: ya hay un negocio exclusivo en esta zona (" + conf.nombre + " · " + tipoPluralOf(conf) + ").");
         else toast("Cambios guardados en " + b.nombre);
         renderAdmin();
       } catch(err){ toast(errMsg(err)); }
@@ -1245,8 +1316,8 @@ function bindAdmin(){
   document.querySelectorAll("[data-delshop]").forEach(function(btn){
     btn.addEventListener("click", async function(){
       var b=shopBySlug(btn.getAttribute("data-delshop")); if(!b) return;
-      if(!await askConfirm("Eliminar barbería", "¿Eliminar la barbería \""+b.nombre+"\" con todos sus clientes? Esta acción no se puede deshacer.")) return;
-      try { await deleteShopCascade(b.slug); toast("Barbería "+b.nombre+" eliminada"); renderAdmin(); }
+      if(!await askConfirm("Eliminar negocio", "¿Eliminar el negocio \""+b.nombre+"\" con todos sus clientes? Esta acción no se puede deshacer.")) return;
+      try { await deleteShopCascade(b.slug); toast("Negocio "+b.nombre+" eliminado"); renderAdmin(); }
       catch(err){ toast(errMsg(err)); }
     });
   });
@@ -1264,8 +1335,8 @@ function bindAdmin(){
   });
   document.querySelectorAll("[data-wipe]").forEach(function(btn){
     btn.addEventListener("click", async function(){
-      if(!await askConfirm("Borrar datos de ejemplo", "¿Borrar TODAS las barberías y clientes de ejemplo y empezar limpio? Esta acción no se puede deshacer.")) return;
-      try { await wipeDemo(); toast("Datos de ejemplo borrados — empieza con tu barbería"); renderAdmin(); }
+      if(!await askConfirm("Borrar datos de ejemplo", "¿Borrar TODOS los negocios y clientes de ejemplo y empezar limpio? Esta acción no se puede deshacer.")) return;
+      try { await wipeDemo(); toast("Datos de ejemplo borrados — empieza con tu negocio"); renderAdmin(); }
       catch(err){ toast(errMsg(err)); }
     });
   });
@@ -1278,7 +1349,7 @@ function bindAdmin(){
       var password=(d.get("password")||"").toString();
       try {
         await createBarberAccount(slug, email, password);
-        toast("Cuenta del barbero creada: "+email);
+        toast("Cuenta del negocio creada: "+email);
         renderAdmin();
       } catch(err){ toast(errMsg(err)); }
     });
@@ -1289,7 +1360,7 @@ function bindAdmin(){
       catch(err){ toast(errMsg(err)); }
     });
   });
-  /* --- Solicitudes de barberos: aceptar / cancelar / eliminar --- */
+  /* --- Solicitudes de negocios: aceptar / cancelar / eliminar --- */
   document.querySelectorAll("[data-accept]").forEach(function(btn){
     btn.addEventListener("click", async function(){
       var s = null;
@@ -1302,17 +1373,22 @@ function bindAdmin(){
            (Ajustes del dueño; default 14). El precio mensual arranca en el
            precio base de su plan; el dueño lo puede cambiar después. */
         var trialDias = OWNER_DEFAULTS.trialDiasDefault;
+        /* El negocio nace ya con su tipo, su icono de sello y su premio:
+           la solicitud guarda el tipo elegido en el registro y aquí se
+           copia al negocio creado. */
+        var tipoNegocio = (s.tipoNegocio && TIPOS_NEGOCIO[s.tipoNegocio]) ? s.tipoNegocio : "barberia";
         var b = { nombre: s.nombre, dueno: s.dueno, tel: s.tel, correo: s.correo,
           plan: s.plan, precioMensual: planInfo(s.plan).price, estado: "activo",
           slug: slug, acceso: code((s.nombre.replace(/[^A-Za-z]/g,"").slice(0,3).toUpperCase()||"BAR")), color: s.color,
           regla: s.regla, premio: s.premio, trialDias: trialDias, zona: "", exclusivo: false,
-          servicios: [{id: svcId(), nombre: "Corte clásico", precio: 190}],
+          tipoNegocio: tipoNegocio,
+          servicios: defaultServicios(tipoNegocio),
           barberUid: s.uid, barberEmail: s.correo, demo: false, createdAt: serverTimestamp(),
           trialEndsAt: s.plan === "prueba" ? trialEndsAtFrom(trialDias) : null };
         await createShopDoc(b);
         await setDoc(doc(db, "barberAccounts", s.uid), {slug: slug, email: s.correo, createdAt: serverTimestamp()});
         await updateDoc(doc(db, "solicitudesBarbero", s.uid), {estado: "aprobada", slug: slug});
-        toast("Barbería aprobada: " + s.nombre + " ya tiene portal");
+        toast("Negocio aprobado: " + s.nombre + " ya tiene portal");
         renderAdmin();
       } catch(err){ toast(errMsg(err)); }
     });
@@ -1325,22 +1401,22 @@ function bindAdmin(){
   });
   document.querySelectorAll("[data-delsol]").forEach(function(btn){
     btn.addEventListener("click", async function(){
-      if(!await askConfirm("Eliminar solicitud", "¿Eliminar esta solicitud rechazada? El barbero podrá volver a registrarse.")) return;
+      if(!await askConfirm("Eliminar solicitud", "¿Eliminar esta solicitud rechazada? El negocio podrá volver a registrarse.")) return;
       try { await deleteDoc(doc(db, "solicitudesBarbero", btn.getAttribute("data-delsol"))); toast("Solicitud eliminada"); renderAdmin(); }
       catch(err){ toast(errMsg(err)); }
     });
   });
 }
 
-/* ================= MÓDULO 02 · PORTAL DEL BARBERO ================= */
+/* ================= MÓDULO 02 · PORTAL DEL NEGOCIO ================= */
 async function renderPortalHome(){
   var seq = ROUTER_SEQ;
   if(isOwner){
     SHOPS = await listShops();
     if(seq !== ROUTER_SEQ) return;
-    var h='<div class="hero"><h2>Portal del <em>barbero</em></h2><p>Como dueño puedes abrir el portal de cualquier barbería. Cada barbero entra al suyo con su correo y contraseña.</p></div><div class="grid cols2">';
+    var h='<div class="hero"><h2>Portal del <em>negocio</em></h2><p>Como dueño puedes abrir el portal de cualquier negocio. Cada negocio entra al suyo con su correo y contraseña.</p></div><div class="grid cols2">';
     SHOPS.forEach(function(b){
-      h += '<article class="card"><div class="top"><div style="display:flex;gap:10px"><span class="dot" style="background:'+b.color+'"></span><div><p class="biz-name">'+esc(b.nombre)+'</p><p class="biz-meta">'+esc(b.dueno)+' · Plan '+planInfo(b.plan).name+'</p></div></div>'+estadoPill(b)+'</div>'
+      h += '<article class="card"><div class="top"><div style="display:flex;gap:10px"><span class="dot" style="background:'+b.color+'"></span><div><p class="biz-name">'+esc(b.nombre)+'</p><p class="biz-meta">'+esc(b.dueno)+' · '+esc(tipoLabel(b))+' · Plan '+planInfo(b.plan).name+'</p></div></div>'+estadoPill(b)+'</div>'
         + '<div class="btn-row"><a class="btn primary small" href="'+portalRoute(b)+'">Abrir su portal</a></div></article>';
     });
     h += '</div>';
@@ -1349,7 +1425,7 @@ async function renderPortalHome(){
   }
   if(currentUser){
     if(mySlug){ location.hash = portalRoute({slug: mySlug}); return; }
-    document.getElementById("app").innerHTML = '<div class="hero"><h2>Portal del <em>barbero</em></h2><p>Tu cuenta no está ligada a ninguna barbería. Pídele al dueño que te dé acceso.</p></div>'
+    document.getElementById("app").innerHTML = '<div class="hero"><h2>Portal del <em>negocio</em></h2><p>Tu cuenta no está ligada a ningún negocio. Pídele al dueño que te dé acceso.</p></div>'
       + '<div class="card"><div class="btn-row"><button class="btn" id="btnLogout">Cerrar sesión</button></div></div>';
     document.getElementById("btnLogout").addEventListener("click", logout);
     return;
@@ -1361,7 +1437,7 @@ async function renderPortal(slug){
   var seq = ROUTER_SEQ;
   if(!currentUser){ renderLogin("barber", slug); return; }
   if(myRole === "barber" && mySlug && mySlug !== slug){
-    toast("Ese portal no es de tu barbería");
+    toast("Ese portal no es de tu negocio");
     location.hash = portalRoute({slug: mySlug});
     return;
   }
@@ -1376,7 +1452,7 @@ async function renderPortal(slug){
   var premios = cs.filter(function(c){return c.sellos>=b.regla;}).length;
   var riesgo = cs.filter(function(c){return c.dias>=28;}).length;
 
-  var h='<div class="hero"><h2 style="color:'+b.color+'">'+esc(b.nombre)+'</h2><p>Portal de '+esc(b.dueno)+' · Plan '+planInfo(b.plan).name+' ('+money(precioMensual(b))+'/mes) · '+estadoPill(b)+' &nbsp;Regla: <b>'+b.regla+' sellos = '+esc(b.premio)+'</b></p>'
+  var h='<div class="hero"><h2 style="color:'+b.color+'">'+esc(b.nombre)+'</h2><p>Portal de '+esc(b.dueno)+' · '+esc(tipoLabel(b))+' · Plan '+planInfo(b.plan).name+' ('+money(precioMensual(b))+'/mes) · '+estadoPill(b)+' &nbsp;Regla: <b>'+b.regla+' sellos = '+esc(b.premio)+'</b></p>'
     + '<div class="flow"><span><b>RUTA</b> '+esc(fullUrl(portalRoute(b)))+'</span><span><b>ACCESO</b> '+b.acceso+'</span><span><b>TARJETAS</b> '+esc(fullUrl(cardsRoute(b)))+'</span></div>'
     + '<div class="authrow" style="margin-top:14px"><button class="btn small" id="btnLogout">Cerrar sesión</button></div></div>';
 
@@ -1390,13 +1466,13 @@ async function renderPortal(slug){
 
   /* QR de registro */
   h += '<div class="grid cols2"><div class="card"><div class="sec-head" style="margin:0 0 8px"><h3>QR del mostrador</h3></div>'
-    + '<p class="note">Este QR lleva a la página de tarjetas de tu barbería. Imprímelo y ponlo en el mostrador: tu cliente lo escanea, se registra y su tarjeta queda creada. La próxima vez que venga, su teléfono abre su tarjeta directo.</p>'
+    + '<p class="note">Este QR lleva a la página de tarjetas de tu negocio. Imprímelo y ponlo en el mostrador: tu cliente lo escanea, se registra y su tarjeta queda creada. La próxima vez que venga, su teléfono abre su tarjeta directo.</p>'
     + '<div class="qr-wrap" style="margin-top:14px"><div class="qrbox" id="qrPortal"></div><span class="cap mono">'+esc(fullUrl(cardsRoute(b)))+'<br>Acceso del portal: '+b.acceso+'</span></div>'
     + '<div class="btn-row" style="justify-content:center"><button class="btn brass" data-dlqr="qrPortal" data-name="QR-'+b.slug+'.png">Descargar QR (PNG)</button><a class="btn" href="'+cardsRoute(b)+'">Abrir página de tarjetas</a><button class="btn" data-copy="'+esc(qrTextPortal(b))+'">Copiar enlace + código</button></div></div>';
 
   /* Alta de cliente */
   h += '<form class="card" id="formClient"><div class="sec-head" style="margin:0"><h3>Dar de alta un cliente</h3></div>'
-    + '<p class="note">Se crea su tarjeta con código único. Un correo = una tarjeta: si el correo ya tiene tarjeta en tu barbería, se abre la existente sin crear duplicado.</p>'
+    + '<p class="note">Se crea su tarjeta con código único. Un correo = una tarjeta: si el correo ya tiene tarjeta en tu negocio, se abre la existente sin crear duplicado.</p>'
     + '<label class="f">Nombre del cliente<input required name="nombre" placeholder="Ej. Iván Torres"></label>'
     + '<label class="f">Correo del cliente<input required type="email" name="email" placeholder="cliente@correo.com" autocomplete="email"></label>'
     + '<label class="f">Teléfono / WhatsApp<input name="tel" placeholder="55 0000 0000"></label>'
@@ -1423,7 +1499,7 @@ async function renderPortal(slug){
     + '<label class="f">Color de mi marca<input name="color" type="color" value="'+b.color+'"></label></div>'
     + '<div class="btn-row"><button class="btn primary" type="submit">Guardar ajustes</button></div></form>';
 
-  /* Diseño de tarjeta (solo el barbero de esta barbería y el dueño) */
+  /* Diseño de tarjeta (solo el dueño de este negocio y el dueño del sistema) */
   var design = getCardDesign(b);
   /* Tarjeta de subida de imagen de fondo: solo se muestra si Storage está
      activado (ver STORAGE_ENABLED). Sin bucket, el botón fallaría al subir. */
@@ -1434,7 +1510,7 @@ async function renderPortal(slug){
     + (b.cardBgUrl ? '<button class="btn danger small" id="btnRemoveBg" type="button">Quitar imagen</button>' : '')
     + '</div><input type="file" id="cardBgFile" accept="image/jpeg,image/png,image/webp" style="display:none">'
     + '<p class="note" id="cardBgStatus"></p></div>';
-  h += '<div class="sec-head"><h3>Diseño de mi tarjeta</h3><p>Así la ven tus clientes · se guarda en tu barbería</p></div>'
+  h += '<div class="sec-head"><h3>Diseño de mi tarjeta</h3><p>Así la ven tus clientes · se guarda en tu negocio</p></div>'
     + '<div class="grid cols2"><form class="card" id="formCardDesign">'
     + '<div class="sec-head" style="margin:0"><h3 style="font-size:1rem">Temas de un toque</h3></div>'
     + '<div class="btn-row" id="themeRow">'
@@ -1644,10 +1720,10 @@ function bindCardDesign(b){
   });
 }
 /* ---------- Imagen de fondo de la tarjeta (Firebase Storage) ----------
-   El barbero sube una imagen (JPG/PNG/WebP, máx. 2 MB) que se guarda en
+   El negocio sube una imagen (JPG/PNG/WebP, máx. 2 MB) que se guarda en
    Storage en card-bg/{slug}/fondo y su URL pública en cardBgUrl.
    La tarjeta la muestra con un velo oscuro encima (ver cardStyleAttr).
-   Quitar la imagen solo borra la URL de la barbería; el archivo viejo
+   Quitar la imagen solo borra la URL del negocio; el archivo viejo
    queda en Storage hasta que el dueño lo borre a mano. */
 async function uploadCardBg(b, file){
   if(!file) return;
@@ -1707,17 +1783,17 @@ function bindClientButtons(b){
 }
 
 /* ================= MÓDULO 03 · TARJETAS DE CLIENTES ================= */
-/* Nota: por seguridad, la lista de tarjetas de una barbería solo la ven
-   el dueño y su barbero (desde sus módulos). Aquí, en público, el cliente
-   se registra o busca su tarjeta con su código. */
+/* Nota: por seguridad, la lista de tarjetas de un negocio solo la ven
+   el dueño del sistema y el dueño del negocio (desde sus módulos).
+   Aquí, en público, el cliente se registra o busca su tarjeta con su código. */
 async function renderCardsHome(slug){
   var seq = ROUTER_SEQ;
   if(slug){
     var b = await getShop(slug);
     if(seq !== ROUTER_SEQ) return;
     if(!b){ renderCardsHome(); return; }
-    /* Si este teléfono ya tiene una tarjeta de esta barbería, ábrela directo
-       (solo para clientes sin sesión; el barbero y el dueño ven la página). */
+    /* Si este teléfono ya tiene una tarjeta de este negocio, ábrela directo
+       (solo para clientes sin sesión; el dueño del negocio y el dueño del sistema ven la página). */
     if(myRole === "public"){
       var saved = getMyCards()[slug];
       if(saved){
@@ -1727,7 +1803,7 @@ async function renderCardsHome(slug){
         forgetMyCard(slug);
       }
     }
-    var h='<div class="hero"><h2>Tarjetas de <em>'+esc(b.nombre)+'</em></h2><p>Regístrate para crear tu tarjeta de sellos, o busca la que ya tienes con tu código o tu correo. Sin descargar ninguna app.</p></div>'
+    var h='<div class="hero"><h2>Tarjetas de <em>'+esc(b.nombre)+'</em> · '+esc(tipoLabel(b))+'</h2><p>Regístrate para crear tu tarjeta de sellos, o busca la que ya tienes con tu código o tu correo. Sin descargar ninguna app.</p></div>'
       + '<div class="grid cols2">'
       + '<form class="card" data-newcard="'+b.slug+'"><div class="sec-head" style="margin:0"><h3 style="font-size:1rem">Registrarme y crear mi tarjeta</h3></div>'
       + '<div class="form-grid c2"><label class="f">Mi nombre<input required name="nombre" placeholder="Nombre completo"></label><label class="f">Mi correo<input required type="email" name="email" placeholder="tu@correo.com" autocomplete="email"></label><label class="f">Mi teléfono<input name="tel" placeholder="55 0000 0000"></label></div>'
@@ -1748,15 +1824,15 @@ async function renderCardsHome(slug){
     if(seq !== ROUTER_SEQ) return;
     ALLCLIENTS = await getAllClients(SHOPS);
     if(seq !== ROUTER_SEQ) return;
-    var h2='<div class="hero"><h2>Tarjetas de <em>los clientes</em></h2><p>La página que abre el cliente de la barbería al escanear el QR del mostrador: se registra, guarda su código y desde ahí ve sus sellos, su progreso y su premio. Sin descargar ninguna app.</p></div>';
+    var h2='<div class="hero"><h2>Tarjetas de <em>los clientes</em></h2><p>La página que abre el cliente del negocio al escanear el QR del mostrador: se registra, guarda su código y desde ahí ve sus sellos, su progreso y su premio. Sin descargar ninguna app.</p></div>';
     SHOPS.forEach(function(b){
       var cs=clientsOf(b.slug);
-      h2 += '<div class="sec-head"><h3 style="color:'+b.color+'">'+esc(b.nombre)+'</h3><p>Ruta: '+esc(fullUrl(cardsRoute(b)))+' · '+cs.length+' tarjetas</p></div>'
+      h2 += '<div class="sec-head"><h3 style="color:'+b.color+'">'+esc(b.nombre)+' · '+esc(tipoLabel(b))+'</h3><p>Ruta: '+esc(fullUrl(cardsRoute(b)))+' · '+cs.length+' tarjetas</p></div>'
         + '<form class="card" data-newcard="'+b.slug+'" style="margin-bottom:12px"><div class="sec-head" style="margin:0"><h3 style="font-size:1rem">Registrarme y crear mi tarjeta</h3></div>'
         + '<div class="form-grid c2"><label class="f">Mi nombre<input required name="nombre" placeholder="Nombre completo"></label><label class="f">Mi correo<input required type="email" name="email" placeholder="tu@correo.com" autocomplete="email"></label><label class="f">Mi teléfono<input name="tel" placeholder="55 0000 0000"></label></div>'
         + '<div class="btn-row"><button class="btn primary" type="submit">Crear mi tarjeta</button></div></form>'
         + '<div class="grid cols2">';
-      if(!cs.length) h2+='<div class="empty">Aún no hay tarjetas en esta barbería.</div>';
+      if(!cs.length) h2+='<div class="empty">Aún no hay tarjetas en este negocio.</div>';
       cs.forEach(function(c){
         h2 += '<article class="card"><div class="top"><div><p class="biz-name">'+esc(c.nombre)+'</p><p class="biz-meta mono">'+c.codigo+' · '+esc(c.tel)+'</p></div><span class="pill" style="background:var(--surface2)">'+c.sellos+'/'+b.regla+' sellos</span></div>'
           + stampsHTML(c,b) + clientAlerts(c,b)
@@ -1773,9 +1849,9 @@ async function renderCardsHome(slug){
     location.hash = mySlug ? portalRoute({slug: mySlug}) : "#/portal";
     return;
   }
-  var h3='<div class="hero"><h2>Tarjetas de <em>los clientes</em></h2><p>La página que abre el cliente de la barbería al escanear el QR del mostrador: se registra, guarda su código y desde ahí ve sus sellos, su progreso y su premio. Sin descargar ninguna app.</p></div>'
-    + '<form class="card" id="formFindBiz" style="max-width:520px;margin:0 auto"><div class="sec-head" style="margin:0"><h3 style="font-size:1rem">Buscar mi barbería</h3></div>'
-    + '<label class="f">Nombre de la barbería (slug)<span>Es la parte final de su enlace: /tarjeta/mi-barberia</span><input required name="slug" placeholder="Ej. navaja-co" autocomplete="off"></label>'
+  var h3='<div class="hero"><h2>Tarjetas de <em>los clientes</em></h2><p>La página que abre el cliente del negocio al escanear el QR del mostrador: se registra, guarda su código y desde ahí ve sus sellos, su progreso y su premio. Sin descargar ninguna app.</p></div>'
+    + '<form class="card" id="formFindBiz" style="max-width:520px;margin:0 auto"><div class="sec-head" style="margin:0"><h3 style="font-size:1rem">Buscar mi negocio</h3></div>'
+    + '<label class="f">Nombre del negocio (slug)<span>Es la parte final de su enlace: /tarjeta/mi-negocio</span><input required name="slug" placeholder="Ej. mi-negocio" autocomplete="off"></label>'
     + '<div class="btn-row"><button class="btn primary" type="submit">Buscar</button></div><p class="note" id="findBizErr"></p></form>';
   document.getElementById("app").innerHTML=h3;
   document.getElementById("formFindBiz").addEventListener("submit", async function(e){
@@ -1783,7 +1859,7 @@ async function renderCardsHome(slug){
     var s=(new FormData(e.target).get("slug")||"").toString().trim();
     if(!s) return;
     var shop=await getShop(slugify(s)).catch(function(){ return null; });
-    if(!shop){ document.getElementById("findBizErr").textContent="No encontramos una barbería con ese nombre. Revisa el enlace o escanea el QR del mostrador."; return; }
+    if(!shop){ document.getElementById("findBizErr").textContent="No encontramos un negocio con ese nombre. Revisa el enlace o escanea el QR del mostrador."; return; }
     location.hash=cardsRoute(shop);
   });
 }
@@ -1792,7 +1868,7 @@ function bindCardsHome(){
     f.addEventListener("submit", async function(e){
       e.preventDefault();
       var b=await getShop(f.getAttribute("data-newcard"));
-      if(!b){ toast("Barbería no encontrada"); return; }
+      if(!b){ toast("Negocio no encontrado"); return; }
       var d=new FormData(f); var nombre=(d.get("nombre")||"").toString().trim(); if(!nombre) return;
       var email=normEmail(d.get("email"));
       if(!validEmail(email)){ toast("Escribe un correo válido para crear tu tarjeta."); return; }
@@ -1804,7 +1880,7 @@ function bindCardsHome(){
         var r=await registerClient(b.slug, c);
         if(r.duplicado){
           if(r.cliente){ saveMyCard(b.slug, r.cliente.codigo); toast("Ya tienes una tarjeta con ese correo"); location.hash=cardRoute(r.cliente); }
-          else { toast("Tu correo ya está registrado pero no encontramos tu tarjeta. Pídele al barbero que te ayude."); }
+          else { toast("Tu correo ya está registrado pero no encontramos tu tarjeta. Pídele al dueño del negocio que te ayude."); }
           return;
         }
         saveMyCard(b.slug, c.codigo); toast("Tu tarjeta fue creada · Código "+c.codigo); location.hash=cardRoute(c);
@@ -1818,7 +1894,7 @@ function bindCardsHome(){
       var slug=f.getAttribute("data-findcard");
       var cod=(new FormData(f).get("codigo")||"").toString().trim().toUpperCase();
       var c=await getClient(slug, cod).catch(function(){ return null; });
-      if(!c){ document.getElementById("findErr").textContent="No encontramos una tarjeta con ese código en esta barbería."; return; }
+      if(!c){ document.getElementById("findErr").textContent="No encontramos una tarjeta con ese código en este negocio."; return; }
       location.hash=cardRoute(c);
     });
   });
@@ -1832,7 +1908,7 @@ function bindCardsHome(){
       var m=await getEmailMapping(slug, email).catch(function(){ return null; });
       if(!m){ if(errEl) errEl.textContent="No encontramos una tarjeta con ese correo. Regístrate."; return; }
       var c=await getClient(slug, m.codigo).catch(function(){ return null; });
-      if(!c){ if(errEl) errEl.textContent="Tu correo ya está registrado pero no encontramos tu tarjeta. Pídele al barbero que te ayude."; return; }
+      if(!c){ if(errEl) errEl.textContent="Tu correo ya está registrado pero no encontramos tu tarjeta. Pídele al dueño del negocio que te ayude."; return; }
       saveMyCard(slug, c.codigo);
       location.hash=cardRoute(c);
     });
@@ -1860,7 +1936,7 @@ async function renderCard(slug, cod){
   var design = getCardDesign(b);
   var pct=Math.min(100,Math.round(c.sellos/b.regla*100));
   saveMyCard(slug, cod);
-  var h='<div class="hero"><h2>Mi tarjeta</h2><p>'+esc(b.nombre)+' · '+esc(fullUrl(cardRoute(c)))+'</p></div><div class="grid cols2">'
+  var h='<div class="hero"><h2>Mi tarjeta</h2><p>'+esc(b.nombre)+' · '+esc(tipoLabel(b))+' · '+esc(fullUrl(cardRoute(c)))+'</p></div><div class="grid cols2">'
     + '<div class="loyal style-'+design.style+'" style="'+cardStyleAttr(design, b)+'"><div class="biz">'+esc(b.nombre)+'</div><div class="who">'+esc(c.nombre)+' · '+esc(c.tel)+'</div>'
     + stampsHTML(c,b,true,design)
     + '<div class="foot"><div><div style="font-size:1.6rem;font-weight:900">'+c.sellos+' / '+b.regla+'</div><div style="opacity:.85;font-size:.85rem">sellos · premio: '+esc(b.premio)+'</div></div>'
@@ -1869,7 +1945,7 @@ async function renderCard(slug, cod){
     + '<p class="note" style="margin-top:10px">'+pct+'% del camino · '+c.visitas+' visitas en total · última visita hace '+c.dias+' días.</p>'
     + clientAlerts(c,b)
     + '<div class="btn-row"><button class="btn brass" data-dlqr="qrCard" data-name="Tarjeta-'+c.codigo+'.png">Descargar QR de mi tarjeta</button><button class="btn" data-copy="'+esc(qrTextCard(c))+'">Copiar mi enlace + código</button><a class="btn" href="'+cardsRoute(b)+'">Volver a tarjetas</a><button class="btn" data-forget="1">No es mi tarjeta</button></div>'
-    + '<p class="note" style="margin-top:12px">Muestra el QR para sellar en caja: el barbero lo escanea con su cámara y tu sello se suma al momento.</p></div>'
+    + '<p class="note" style="margin-top:12px">Muestra el QR para sellar en caja: lo escanean con su cámara y tu sello se suma al momento.</p></div>'
     + (design.showMenu ? '<div class="card" style="margin-top:12px"><p class="biz-name">Servicios de '+esc(b.nombre)+'</p>'
     + b.servicios.map(function(s){return '<div class="svc"><span><b>'+esc(s.nombre)+'</b></span><span class="pr">'+money(s.precio)+'</span></div>';}).join("")
     + '</div>' : '')
@@ -1884,11 +1960,11 @@ async function renderCard(slug, cod){
 }
 
 /* ---------- Sellado rápido por QR (#/sellar/{slug}/{code}) ----------
-   El cliente muestra el QR de su tarjeta; el barbero lo escanea con la
+   El cliente muestra el QR de su tarjeta; el negocio lo escanea con la
    cámara normal de su teléfono y el enlace se abre en su navegador, donde
-   ya tiene su sesión de barbero (no hay escáner dentro de la app).
-   Solo el barbero de ESA barbería (o el dueño) sella: cualquier otro
-   (público u otro barbero) solo ve la tarjeta en solo lectura, sin sellar.
+   ya tiene su sesión (no hay escáner dentro de la app).
+   Solo el dueño de ESE negocio (o el dueño del sistema) sella: cualquier
+   otro (público u otro negocio) solo ve la tarjeta en solo lectura, sin sellar.
    Después de sellar se cambia la ruta, así que recargar la página no
    vuelve a sellar. */
 async function stampClient(b, c, n){
