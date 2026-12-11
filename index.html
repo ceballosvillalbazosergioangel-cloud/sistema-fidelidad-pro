@@ -183,6 +183,29 @@ input[type="color"]{padding:4px;height:2.75rem}
 .shop-editor{margin-top:12px;padding-top:12px;border-top:1px solid var(--line)}
 .shop-editor .checkrow{margin-top:10px}
 .shop-editor .checkrow .note{font-weight:400;color:var(--muted)}
+/* Acordeón del panel del dueño: encabezado siempre visible, cuerpo plegable */
+.acc.sec{margin:28px 0 0}
+.acc-head{display:flex;align-items:center;gap:12px;width:100%;text-align:left;background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);padding:14px 16px;cursor:pointer;font:inherit;color:var(--ink);flex-wrap:wrap}
+.acc-head:hover{border-color:var(--brass)}
+.acc-titles{display:flex;flex-direction:column;gap:2px;min-width:0}
+.acc-title{font-size:1.15rem;font-weight:800;letter-spacing:-.01em}
+.acc-sub{color:var(--muted);font-size:.85rem}
+.acc-sum{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.acc-head .spacer{flex:1}
+.acc-head .chev{font-size:1.05rem;color:var(--muted);transition:transform .15s;flex:none}
+.acc:not(.open)>.acc-head .chev{transform:rotate(-90deg)}
+.acc-body{display:none;margin-top:12px}
+.acc.open>.acc-body{display:block}
+/* Buscador y filtros de negocios */
+.shop-tools{margin-bottom:12px}
+.chip-row{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-top:10px}
+.chip{border:1px solid var(--line);background:var(--surface);color:var(--ink);border-radius:999px;padding:6px 12px;font:inherit;font-size:.82rem;font-weight:700;cursor:pointer;min-height:2.25rem}
+.chip.on{background:var(--brass);border-color:var(--brass);color:#fff}
+/* Tarjetas de clientes plegables en el portal */
+.client.acc{display:block}
+.client-head{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.client-head .acc-head{flex:1;min-width:220px}
+.client-quick{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
 </style>
 <script>
 /* Los enlaces viejos (GitHub Pages) redirigen a la dirección nueva y corta. */
@@ -856,6 +879,11 @@ async function myBarberSlug(){
 /* ---------- Estado compartido de la vista actual ---------- */
 var SHOPS = [], ALLCLIENTS = [], SHOP = null, CLIENTS = [], SOLICITUDES = [];
 var OWNER_DEFAULTS = {trialDiasDefault: 14};
+/* Estado de la interfaz del panel del dueño (SOLO presentación, vive en
+   memoria del módulo y sobrevive a los re-renderizados del panel; no se
+   guarda en localStorage): qué secciones están plegadas/desplegadas, qué
+   tocó el dueño a mano, y el buscador/filtros de negocios. */
+var ADMIN_UI = { open: {}, touched: {}, q: "", tipo: "todos", estado: "todos" };
 function shopBySlug(slug){ for(var i=0;i<SHOPS.length;i++) if(SHOPS[i].slug===slug) return SHOPS[i]; return null; }
 function clientsOf(slug){ return ALLCLIENTS.filter(function(c){ return c.barberia===slug; }); }
 function exportCSV(slug, shops, clients){
@@ -1033,6 +1061,67 @@ async function renderRegistroBarbero(){
 }
 
 /* ================= MÓDULO 01 · PANEL DEL DUEÑO ================= */
+/* --- Acordeón + buscador del panel del dueño (solo presentación) --- */
+/* ¿Está abierta la sección `key`? Si el dueño la tocó a mano, manda su
+   elección; si no, manda el valor por defecto (todo colapsado, salvo
+   solicitudes con pendientes). */
+function accIsOpen(key, defOpen){ if(ADMIN_UI.touched[key]) return !!ADMIN_UI.open[key]; return !!defOpen; }
+function accHead(key, defOpen, inner){
+  return '<button type="button" class="acc-head" data-acc-toggle="' + key + '" aria-expanded="' + (accIsOpen(key, defOpen) ? "true" : "false") + '">' + inner + '<span class="spacer"></span><span class="chev">▾</span></button>';
+}
+/* Cablea los botones de los acordeones que están en el DOM en este momento
+   (panel del dueño y portal). El estado vive en ADMIN_UI, así que sobrevive
+   a los re-renderizados. Se llama en cada bind, después de cada dibujado. */
+function bindAccToggles(){
+  /* Idempotente: cada botón se cablea una sola vez (los re-renderizados
+     parciales, como la búsqueda de clientes, vuelven a llamar a esta
+     función y no deben duplicar el listener). */
+  document.querySelectorAll("[data-acc-toggle]:not([data-acc-wired])").forEach(function(btn){
+    btn.setAttribute("data-acc-wired", "1");
+    btn.addEventListener("click", function(){
+      var key = btn.getAttribute("data-acc-toggle");
+      ADMIN_UI.touched[key] = true;
+      if(ADMIN_UI.open[key]) delete ADMIN_UI.open[key]; else ADMIN_UI.open[key] = true;
+      var acc = btn.closest(".acc");
+      if(acc) acc.classList.toggle("open", !!ADMIN_UI.open[key]);
+      btn.setAttribute("aria-expanded", ADMIN_UI.open[key] ? "true" : "false");
+    });
+  });
+}
+/* Texto para comparar en el buscador: minúsculas y sin acentos, para que
+   "angeles" encuentre "Ángeles". */
+function normStr(s){ return String(s == null ? "" : s).toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, ""); }
+/* Herramientas de búsqueda/filtros encima de la lista de negocios. */
+function shopToolsHTML(){
+  var tipoChips = '<button type="button" class="chip" data-tipo-chip="todos">Todos</button>' + Object.keys(TIPOS_NEGOCIO).map(function(k){ return '<button type="button" class="chip" data-tipo-chip="' + k + '">' + TIPOS_NEGOCIO[k].label + '</button>'; }).join("");
+  return '<div class="card shop-tools"><div style="display:flex;gap:8px;flex-wrap:wrap"><input id="shopSearch" type="search" placeholder="Buscar por nombre, dueño, zona, teléfono o correo…" value="' + esc(ADMIN_UI.q) + '" style="flex:1;min-width:200px"><button type="button" class="btn small" id="shopClear" style="display:none">Limpiar</button></div>'
+    + '<div class="chip-row"><span class="note">Tipo:</span>' + tipoChips + '</div>'
+    + '<div class="chip-row"><span class="note">Estado:</span><button type="button" class="chip" data-estado-chip="todos">Todos</button><button type="button" class="chip" data-estado-chip="activos">Activos</button><button type="button" class="chip" data-estado-chip="prueba">En prueba</button><button type="button" class="chip" data-estado-chip="suspendidos">Suspendidos</button></div>'
+    + '<p class="note" id="shopCount" style="margin:10px 0 0">' + SHOPS.length + ' de ' + SHOPS.length + ' negocios</p></div>';
+}
+/* Aplica el buscador y los filtros a las tarjetas ya dibujadas (sin
+   re-render, para no perder el foco del campo de búsqueda). */
+function applyShopFilter(){
+  var q = normStr(ADMIN_UI.q).replace(/^\s+|\s+$/g, "");
+  var shown = 0, total = SHOPS.length;
+  document.querySelectorAll("[data-shopcard]").forEach(function(el){
+    var okQ = !q || (el.getAttribute("data-search") || "").indexOf(q) !== -1;
+    var okT = ADMIN_UI.tipo === "todos" || el.getAttribute("data-tipo") === ADMIN_UI.tipo;
+    var okE = ADMIN_UI.estado === "todos" || el.getAttribute("data-estado") === ADMIN_UI.estado;
+    var show = okQ && okT && okE;
+    el.style.display = show ? "" : "none";
+    if(show) shown++;
+  });
+  var c = document.getElementById("shopCount");
+  if(c) c.textContent = shown + " de " + total + " negocio" + (total === 1 ? "" : "s");
+  var e = document.getElementById("shopEmpty");
+  if(e) e.style.display = shown ? "none" : "";
+  var clr = document.getElementById("shopClear");
+  if(clr) clr.style.display = (ADMIN_UI.q || ADMIN_UI.tipo !== "todos" || ADMIN_UI.estado !== "todos") ? "" : "none";
+  document.querySelectorAll("[data-tipo-chip]").forEach(function(ch){ ch.classList.toggle("on", ch.getAttribute("data-tipo-chip") === ADMIN_UI.tipo); });
+  document.querySelectorAll("[data-estado-chip]").forEach(function(ch){ ch.classList.toggle("on", ch.getAttribute("data-estado-chip") === ADMIN_UI.estado); });
+}
+
 async function renderAdmin(){
   var seq = ROUTER_SEQ;
   if(!currentUser){ renderLogin("owner"); return; }
@@ -1085,8 +1174,12 @@ async function renderAdmin(){
   /* --- Solicitudes de registro de negocios --- */
   var pendientes = SOLICITUDES.filter(function(s){ return s.estado === "pendiente"; });
   var regUrl = fullUrl("#/registro-negocio");
-  h += '<div class="sec-head"><h3>Solicitudes de negocios' + (pendientes.length ? ' <span class="pill" style="background:var(--brass);color:#fff">' + pendientes.length + ' pendiente' + (pendientes.length > 1 ? 's' : '') + '</span>' : '') + '</h3><p>Los negocios se registran solos con tu liga; tú solo aceptas o cancelas</p></div>'
-    + '<div class="card"><div class="btn-row" style="margin-top:0"><button class="btn primary small" data-copy="' + esc(regUrl) + '">Copiar liga de registro para negocios</button><span class="mono">' + esc(regUrl) + '</span></div>'
+  /* Limpieza (barrido): solo las solicitudes ya aprobadas o rechazadas se
+     pueden limpiar; las pendientes nunca se tocan con el barrido. */
+  var limpiables = SOLICITUDES.filter(function(s){ return s.estado === "aprobada" || s.estado === "rechazada"; }).length;
+  h += '<div class="acc sec' + (accIsOpen("solicitudes", pendientes.length > 0) ? " open" : "") + '">' + accHead("solicitudes", pendientes.length > 0, '<span class="acc-titles"><span class="acc-title">Solicitudes de negocios' + (pendientes.length ? ' <span class="pill" style="background:var(--brass);color:#fff">' + pendientes.length + ' pendiente' + (pendientes.length > 1 ? 's' : '') + '</span>' : '') + '</span><span class="acc-sub">Los negocios se registran solos con tu liga; tú solo aceptas o cancelas</span></span>')
+    + '<div class="acc-body"><div class="card"><div class="btn-row" style="margin-top:0"><button class="btn primary small" data-copy="' + esc(regUrl) + '">Copiar liga de registro para negocios</button><span class="mono">' + esc(regUrl) + '</span></div>'
+    + '<div class="btn-row"><button class="btn small" data-sweep-solicitudes="1"' + (limpiables ? '' : ' disabled') + '>' + (limpiables ? 'Limpiar aceptados y cancelados (' + limpiables + ')' : 'Nada que limpiar') + '</button><span class="note">Borra solo las solicitudes ya aprobadas o canceladas; las pendientes no se tocan y los negocios creados siguen existiendo.</span></div>'
     + '<p class="note" style="margin-top:10px">Manda esta liga solo a los negocios que tú quieras. Si llega alguien que no invitaste, cancela su solicitud y no tendrá el sistema.</p>';
   if(!SOLICITUDES.length) h += '<div class="empty">Todavía no hay solicitudes de registro.</div>';
   SOLICITUDES.forEach(function(s){
@@ -1101,17 +1194,17 @@ async function renderAdmin(){
             : '<button class="btn small danger" data-delsol="' + s.uid + '">Eliminar solicitud</button>')
       + '</div></div></div>';
   });
-  h += '</div>';
+  h += '</div></div></div>';
 
   /* --- Ajustes del dueño (valores por defecto para nuevos negocios) --- */
-  h += '<div class="sec-head"><h3>Ajustes del dueño</h3><p>Valores que se usan al crear o aprobar negocios</p></div>'
-    + '<form class="card" id="formOwnerDefaults"><div class="form-grid c2">'
+  h += '<div class="acc sec' + (accIsOpen("ajustes", false) ? " open" : "") + '">' + accHead("ajustes", false, '<span class="acc-titles"><span class="acc-title">Ajustes del dueño</span><span class="acc-sub">Valores que se usan al crear o aprobar negocios</span></span>')
+    + '<div class="acc-body"><form class="card" id="formOwnerDefaults"><div class="form-grid c2">'
     + '<label class="f">Días de prueba gratis por defecto<input name="trialDiasDefault" type="number" min="1" max="90" value="' + OWNER_DEFAULTS.trialDiasDefault + '"><span>Cuando apruebas una solicitud de prueba, su prueba dura estos días.</span></label>'
-    + '</div><div class="btn-row"><button class="btn primary small" type="submit">Guardar ajustes</button></div></form>';
+    + '</div><div class="btn-row"><button class="btn primary small" type="submit">Guardar ajustes</button></div></form></div></div>';
 
   /* --- Alta de negocio --- */
-  h += '<div class="sec-head"><h3>Dar de alta un negocio</h3><p>Al guardar, se generan su portal y sus tarjetas</p></div>'
-    + '<form class="card" id="formBiz"><div class="form-grid c2">'
+  h += '<div class="acc sec' + (accIsOpen("alta", false) ? " open" : "") + '">' + accHead("alta", false, '<span class="acc-titles"><span class="acc-title">Dar de alta un negocio</span><span class="acc-sub">Al guardar, se generan su portal y sus tarjetas</span></span>')
+    + '<div class="acc-body"><form class="card" id="formBiz"><div class="form-grid c2">'
     + '<label class="f">Nombre del negocio<input required name="nombre" placeholder="Ej. Mi negocio"></label>'
     + '<label class="f">Tipo de negocio<select name="tipoNegocio">'+tipoOptsHTML("barberia")+'</select><span>El icono de sello y el premio sugerido cambian según el tipo.</span></label>'
     + '<label class="f">Dueño / encargado<input required name="dueno" placeholder="Nombre completo"></label>'
@@ -1126,10 +1219,11 @@ async function renderAdmin(){
     + '<label class="f">Premio<input name="premio" value="1 corte gratis"></label>'
     + '<label class="f">Color de su marca<input name="color" type="color" value="#a97e12"></label>'
     + '</div><label class="checkrow"><input type="checkbox" name="exclusivo"> Exclusiva en su zona <span class="note">(beneficio del plan Premium)</span></label>'
-    + '<div class="btn-row"><button class="btn primary" type="submit">Crear negocio y generar sus módulos</button></div></form>';
+    + '<div class="btn-row"><button class="btn primary" type="submit">Crear negocio y generar sus módulos</button></div></form></div></div>';
 
   /* --- Negocios generados --- */
-  h += '<div class="sec-head"><h3>Negocios y módulos generados</h3><p>Cada uno tiene portal y tarjetas propios</p></div><div class="grid cols2">';
+  h += '<div class="acc sec' + (accIsOpen("negocios", false) ? " open" : "") + '">' + accHead("negocios", false, '<span class="acc-titles"><span class="acc-title">Negocios y módulos generados</span><span class="acc-sub">Cada uno tiene portal y tarjetas propios</span></span><span class="acc-sum"><span class="pill" style="background:var(--surface2)">' + SHOPS.length + ' negocio' + (SHOPS.length === 1 ? '' : 's') + '</span></span>')
+    + '<div class="acc-body">' + shopToolsHTML() + '<div class="empty" id="shopEmpty" style="display:none">Sin resultados: ningún negocio coincide con la búsqueda o los filtros.</div><div class="grid cols2" id="shopsGrid">';
   SHOPS.forEach(function(b){
     var cs = clientsOf(b.slug);
     /* Opciones de plan del editor: las 4 nuevas siempre; si el negocio
@@ -1142,7 +1236,15 @@ async function renderAdmin(){
     var planOptsHTML = planOpts.map(function(o){ return '<option value="'+o[0]+'"'+(b.plan===o[0]?" selected":"")+'>'+o[1]+'</option>'; }).join("");
     var tipoOptsEditHTML = tipoOptsHTML(b.tipoNegocio);
     var conflict = (b.exclusivo === true) ? exclusiveConflict(SHOPS, b.slug, b.zona, b.tipoNegocio) : null;
-    h += '<article class="card"><div class="top"><div style="display:flex;gap:10px"><span class="dot" style="background:'+b.color+'"></span><div>'
+    /* Filtro por estado: "activos" son los activos que ya pagan (plan distinto
+       de prueba); "prueba" son los activos en prueba; "suspendidos" son los
+       que no están activos. Igual que los KPIs del panel. */
+    var estadoFiltro = b.estado !== "activo" ? "suspendidos" : (b.plan === "prueba" ? "prueba" : "activos");
+    var haystack = normStr(b.nombre + " " + b.dueno + " " + b.slug + " " + (b.zona || "") + " " + (b.tel || "") + " " + (b.correo || ""));
+    var shopKey = "shop:" + b.slug;
+    h += '<article class="card acc' + (accIsOpen(shopKey, false) ? " open" : "") + '" data-shopcard data-search="' + esc(haystack) + '" data-tipo="' + (b.tipoNegocio || "barberia") + '" data-estado="' + estadoFiltro + '">'
+      + accHead(shopKey, false, '<span class="acc-titles"><span class="acc-title">' + esc(b.nombre) + '</span><span class="acc-sub">' + esc(b.dueno) + '</span></span><span class="acc-sum"><span class="pill" style="background:var(--surface2)">' + esc(tipoLabel(b)) + '</span><span class="pill" style="background:var(--surface2)">' + planInfo(b.plan).name + ' · ' + money(precioMensual(b)) + '/mes</span>' + (b.plan === "prueba" && b.trialEndsAt ? '<span class="pill" style="background:var(--surface2)">Prueba hasta: ' + esc(fmtDate(b.trialEndsAt)) + '</span>' : '') + estadoPill(b) + '</span>')
+      + '<div class="acc-body"><div class="top"><div style="display:flex;gap:10px"><span class="dot" style="background:'+b.color+'"></span><div>'
       + '<p class="biz-name">'+esc(b.nombre)+'</p><p class="biz-meta">'+esc(b.dueno)+' · '+esc(b.tel)+'<br>'+esc(b.correo)+'</p></div></div>'+estadoPill(b)+'</div>'
       + '<div class="plan-row"><span class="pill" style="background:var(--surface2)">'+esc(tipoLabel(b))+'</span><span class="pill" style="background:var(--surface2)">'+planInfo(b.plan).name+' · '+money(precioMensual(b))+'/mes</span>'
       + (b.diaPago ? '<span class="pill" style="background:var(--surface2)">Día de pago: '+b.diaPago+'</span>' : (b.proximoPago ? '<span class="pill" style="background:var(--surface2)">Próx. pago: '+esc(b.proximoPago)+'</span>' : ''))
@@ -1187,12 +1289,13 @@ async function renderAdmin(){
       + (b.barberUid
           ? '<div class="row"><span class="mono">'+esc(b.barberEmail||"")+'</span><button class="btn small" data-resetpw="'+esc(b.barberEmail||"")+'">Enviar restablecimiento de contraseña</button></div>'
           : '<form data-barber="'+b.slug+'" style="display:grid;gap:8px;width:100%"><label class="f">Correo del negocio<input required name="email" type="email" placeholder="correo@negocio.com"></label><label class="f">Contraseña temporal (mín. 6 caracteres)<input required name="password" type="password" minlength="6" placeholder="••••••••"></label><div class="btn-row" style="margin-top:0"><button class="btn small primary" type="submit">Crear cuenta del negocio</button></div><span class="note">Con ese correo y contraseña entra a su portal. La contraseña se la cambia después.</span></form>')
-      + '</div></article>';
+      + '</div></div></article>';
   });
-  h += '</div>';
+  h += '</div></div></div>';
 
   /* --- Base global de clientes finales --- */
-  h += '<div class="sec-head"><h3>Base de datos global de clientes finales</h3><p>Todos los clientes de todos tus negocios</p></div><div class="card">';
+  h += '<div class="acc sec' + (accIsOpen("clientes", false) ? " open" : "") + '">' + accHead("clientes", false, '<span class="acc-titles"><span class="acc-title">Base de datos global de clientes finales</span><span class="acc-sub">Todos los clientes de todos tus negocios</span></span><span class="acc-sum"><span class="pill" style="background:var(--surface2)">' + totalClientes + ' clientes</span></span>')
+    + '<div class="acc-body"><div class="card">';
   if(!ALLCLIENTS.length) h += '<div class="empty">Todavía no hay clientes finales registrados.</div>';
   ALLCLIENTS.forEach(function(c){ var b=shopBySlug(c.barberia); if(!b) return;
     h += '<div class="client"><div class="avatar" style="background:'+b.color+'">'+initials(c.nombre)+'</div><div class="info">'
@@ -1200,10 +1303,11 @@ async function renderAdmin(){
       + '<div class="btn-row" style="margin-top:8px"><a class="btn small" href="'+cardRoute(c)+'">Ver su tarjeta</a><a class="btn small" href="'+portalRoute(b)+'">Ir al portal de '+esc(b.nombre)+'</a></div>'
       + '</div></div>';
   });
-  h += '<div class="btn-row"><button class="btn" data-export="all">Exportar base completa (CSV)</button></div></div>';
+  h += '<div class="btn-row"><button class="btn" data-export="all">Exportar base completa (CSV)</button></div></div></div></div>';
 
   /* --- Precios --- */
-  h += '<div class="sec-head"><h3>Cuánto cobrar por negocio</h3><p>Precios de mercado en México, en pesos</p></div><div class="grid cols3">'
+  h += '<div class="acc sec' + (accIsOpen("precios", false) ? " open" : "") + '">' + accHead("precios", false, '<span class="acc-titles"><span class="acc-title">Cuánto cobrar por negocio</span><span class="acc-sub">Precios de mercado en México, en pesos</span></span><span class="acc-sum"><span class="pill" style="background:var(--surface2)">Prueba $0 · Normal $199 · Premium $249</span></span>')
+    + '<div class="acc-body"><div class="grid cols3">'
     + '<div class="card"><p class="biz-name">Prueba gratis</p><p class="biz-meta">Sin pagar, para que lo pruebe</p><div class="kpi" style="box-shadow:none;border:none;padding:10px 0 0"><div class="val">$0</div></div><p class="note">Tú eliges cuántos días dura su prueba (por defecto ' + OWNER_DEFAULTS.trialDiasDefault + ' días, se cambia en Ajustes del dueño).</p></div>'
     + '<div class="card" style="border-color:var(--brass)"><p class="biz-name">Normal · recomendado</p><p class="biz-meta">El plan normal de venta</p><div class="kpi" style="box-shadow:none;border:none;padding:10px 0 0"><div class="val">$199<span style="font-size:.9rem;color:var(--muted)">/mes</span></div></div><p class="note">Todo incluido: portal, tarjetas, sellos, referidos, menú y diseño. Un servicio promedio cuesta $180–$190: con 2 visitas extra al mes, el negocio ya lo pagó.</p></div>'
     + '<div class="card"><p class="biz-name">Premium</p><p class="biz-meta">Normal + exclusividad en su zona</p><div class="kpi" style="box-shadow:none;border:none;padding:10px 0 0"><div class="val">$249<span style="font-size:.9rem;color:var(--muted)">/mes</span></div></div><p class="note">Todo lo del Normal y además es el único negocio de su tipo con el sistema en su zona. Márcalo como “Exclusiva en su zona” en su editor.</p></div>'
@@ -1211,7 +1315,7 @@ async function renderAdmin(){
     + '</div>'
     + '<div class="card" style="margin-top:12px"><p class="biz-name">Tu calculadora (con el plan Normal, $199)</p><div class="stat-mini" style="border:none;margin-top:6px">'
     + '<div><b>10 negocios</b><span>$1,990 / mes</span></div><div><b>30 negocios</b><span>$5,970 / mes</span></div><div><b>50 negocios</b><span>$9,950 / mes</span></div><div><b>100 negocios</b><span>$19,900 / mes</span></div></div>'
-    + '<p class="note" style="margin-top:10px">Siempre con prueba gratis sin tarjeta: el negocio lo prueba, ve clientes volver, y después paga.</p></div>';
+    + '<p class="note" style="margin-top:10px">Siempre con prueba gratis sin tarjeta: el negocio lo prueba, ve clientes volver, y después paga.</p></div></div></div>';
 
   document.getElementById("app").innerHTML = h;
   bindAdmin();
@@ -1406,6 +1510,48 @@ function bindAdmin(){
       catch(err){ toast(errMsg(err)); }
     });
   });
+  /* --- Acordeón del panel: el estado plegado/desplegado sobrevive a los
+     re-renderizados (variable del módulo, no localStorage). --- */
+  bindAccToggles();
+  /* --- Buscador y filtros de negocios: filtran en vivo sin re-render para
+     no perder el foco del campo de búsqueda; el texto y los filtros
+     sobreviven a los re-renderizados (misma variable del módulo). --- */
+  var shopSearch = document.getElementById("shopSearch");
+  if(shopSearch){
+    shopSearch.value = ADMIN_UI.q;
+    shopSearch.addEventListener("input", function(){ ADMIN_UI.q = shopSearch.value; applyShopFilter(); });
+  }
+  document.querySelectorAll("[data-tipo-chip]").forEach(function(ch){
+    ch.addEventListener("click", function(){ ADMIN_UI.tipo = ch.getAttribute("data-tipo-chip"); applyShopFilter(); });
+  });
+  document.querySelectorAll("[data-estado-chip]").forEach(function(ch){
+    ch.addEventListener("click", function(){ ADMIN_UI.estado = ch.getAttribute("data-estado-chip"); applyShopFilter(); });
+  });
+  var shopClear = document.getElementById("shopClear");
+  if(shopClear) shopClear.addEventListener("click", function(){
+    ADMIN_UI.q = ""; ADMIN_UI.tipo = "todos"; ADMIN_UI.estado = "todos";
+    var s2 = document.getElementById("shopSearch"); if(s2) s2.value = "";
+    applyShopFilter();
+  });
+  /* --- Limpieza (barrido) de solicitudes: borra ÚNICAMENTE los documentos
+     de solicitudesBarbero con estado "aprobada" o "rechazada". Las
+     pendientes NO se tocan; los negocios, clientes, correos y cuentas NO
+     se borran (el negocio creado al aprobar sigue existiendo aunque se
+     borre su solicitud). Confirmación con el modal en página de la app. --- */
+  document.querySelectorAll("[data-sweep-solicitudes]").forEach(function(btn){
+    btn.addEventListener("click", async function(){
+      var list = SOLICITUDES.filter(function(s){ return s.estado === "aprobada" || s.estado === "rechazada"; });
+      if(!list.length) return;
+      if(!await askConfirm("Limpiar solicitudes", "Se eliminarán " + list.length + " solicitud(es) ya aprobada(s) o cancelada(s). Las solicitudes pendientes NO se tocan y los negocios ya creados siguen existiendo.")) return;
+      try {
+        var n = 0;
+        await Promise.all(list.map(function(s){ return deleteDoc(doc(db, "solicitudesBarbero", s.uid)).then(function(){ n++; }); }));
+        toast("Se limpiaron " + n + " solicitud(es) aceptadas o canceladas");
+        renderAdmin();
+      } catch(err){ toast(errMsg(err)); }
+    });
+  });
+  applyShopFilter();
 }
 
 /* ================= MÓDULO 02 · PORTAL DEL NEGOCIO ================= */
@@ -1465,10 +1611,11 @@ async function renderPortal(slug){
     + '<div class="kpi"><div class="lab">Servicios</div><div class="val">'+b.servicios.length+'</div><div class="sub">En mi catálogo</div></div></div>';
 
   /* QR de registro */
-  h += '<div class="grid cols2"><div class="card"><div class="sec-head" style="margin:0 0 8px"><h3>QR del mostrador</h3></div>'
+  h += '<div class="grid cols2"><div class="card acc' + (accIsOpen("qr", false) ? " open" : "") + '">' + accHead("qr", false, '<span class="acc-titles"><span class="acc-title">QR del mostrador</span><span class="acc-sub">Imprímelo y ponlo en el mostrador</span></span>')
+    + '<div class="acc-body">'
     + '<p class="note">Este QR lleva a la página de tarjetas de tu negocio. Imprímelo y ponlo en el mostrador: tu cliente lo escanea, se registra y su tarjeta queda creada. La próxima vez que venga, su teléfono abre su tarjeta directo.</p>'
     + '<div class="qr-wrap" style="margin-top:14px"><div class="qrbox" id="qrPortal"></div><span class="cap mono">'+esc(fullUrl(cardsRoute(b)))+'<br>Acceso del portal: '+b.acceso+'</span></div>'
-    + '<div class="btn-row" style="justify-content:center"><button class="btn brass" data-dlqr="qrPortal" data-name="QR-'+b.slug+'.png">Descargar QR (PNG)</button><a class="btn" href="'+cardsRoute(b)+'">Abrir página de tarjetas</a><button class="btn" data-copy="'+esc(qrTextPortal(b))+'">Copiar enlace + código</button></div></div>';
+    + '<div class="btn-row" style="justify-content:center"><button class="btn brass" data-dlqr="qrPortal" data-name="QR-'+b.slug+'.png">Descargar QR (PNG)</button><a class="btn" href="'+cardsRoute(b)+'">Abrir página de tarjetas</a><button class="btn" data-copy="'+esc(qrTextPortal(b))+'">Copiar enlace + código</button></div></div></div>';
 
   /* Alta de cliente */
   h += '<form class="card" id="formClient"><div class="sec-head" style="margin:0"><h3>Dar de alta un cliente</h3></div>'
@@ -1485,19 +1632,21 @@ async function renderPortal(slug){
   h += '</div></div>';
 
   /* Catálogo */
-  h += '<div class="sec-head"><h3>Mi catálogo de servicios</h3><p>Se muestra en las tarjetas de mis clientes</p></div><div class="grid cols2"><div class="card" id="svcList">';
+  h += '<div class="acc sec' + (accIsOpen("catalogo", false) ? " open" : "") + '">' + accHead("catalogo", false, '<span class="acc-titles"><span class="acc-title">Mi catálogo de servicios</span><span class="acc-sub">Se muestra en las tarjetas de mis clientes</span></span><span class="acc-sum"><span class="pill" style="background:var(--surface2)">' + b.servicios.length + ' servicio' + (b.servicios.length === 1 ? '' : 's') + '</span></span>')
+    + '<div class="acc-body"><div class="grid cols2"><div class="card" id="svcList">';
   h += svcListHTML(b);
   h += '</div><form class="card" id="formSvc"><div class="sec-head" style="margin:0"><h3>Agregar servicio</h3></div>'
     + '<label class="f">Servicio<input required name="nombre" placeholder="Ej. Corte + barba"></label>'
     + '<label class="f">Precio (MXN)<input required name="precio" type="number" min="0" step="1" placeholder="250"></label>'
-    + '<div class="btn-row"><button class="btn primary" type="submit">Agregar al catálogo</button></div></form></div>';
+    + '<div class="btn-row"><button class="btn primary" type="submit">Agregar al catálogo</button></div></form></div></div></div>';
 
   /* Ajustes de tarjeta */
-  h += '<div class="sec-head"><h3>Ajustes de mi tarjeta</h3></div><form class="card" id="formSettings"><div class="form-grid c3">'
+  h += '<div class="acc sec' + (accIsOpen("ajustesTarjeta", false) ? " open" : "") + '">' + accHead("ajustesTarjeta", false, '<span class="acc-titles"><span class="acc-title">Ajustes de mi tarjeta</span><span class="acc-sub">' + b.regla + ' sellos = ' + esc(b.premio) + '</span></span>')
+    + '<div class="acc-body"><form class="card" id="formSettings"><div class="form-grid c3">'
     + '<label class="f">Sellos para el premio<input name="regla" type="number" min="4" max="15" value="'+b.regla+'"></label>'
     + '<label class="f">Premio<input name="premio" value="'+esc(b.premio)+'"></label>'
     + '<label class="f">Color de mi marca<input name="color" type="color" value="'+b.color+'"></label></div>'
-    + '<div class="btn-row"><button class="btn primary" type="submit">Guardar ajustes</button></div></form>';
+    + '<div class="btn-row"><button class="btn primary" type="submit">Guardar ajustes</button></div></form></div></div>';
 
   /* Diseño de tarjeta (solo el dueño de este negocio y el dueño del sistema) */
   var design = getCardDesign(b);
@@ -1510,8 +1659,8 @@ async function renderPortal(slug){
     + (b.cardBgUrl ? '<button class="btn danger small" id="btnRemoveBg" type="button">Quitar imagen</button>' : '')
     + '</div><input type="file" id="cardBgFile" accept="image/jpeg,image/png,image/webp" style="display:none">'
     + '<p class="note" id="cardBgStatus"></p></div>';
-  h += '<div class="sec-head"><h3>Diseño de mi tarjeta</h3><p>Así la ven tus clientes · se guarda en tu negocio</p></div>'
-    + '<div class="grid cols2"><form class="card" id="formCardDesign">'
+  h += '<div class="acc sec' + (accIsOpen("diseno", false) ? " open" : "") + '">' + accHead("diseno", false, '<span class="acc-titles"><span class="acc-title">Diseño de mi tarjeta</span><span class="acc-sub">Así la ven tus clientes · se guarda en tu negocio</span></span>')
+    + '<div class="acc-body"><div class="grid cols2"><form class="card" id="formCardDesign">'
     + '<div class="sec-head" style="margin:0"><h3 style="font-size:1rem">Temas de un toque</h3></div>'
     + '<div class="btn-row" id="themeRow">'
     + Object.keys(CARD_THEMES).map(function(k){ var t=CARD_THEMES[k];
@@ -1537,12 +1686,12 @@ async function renderPortal(slug){
     + '<p class="note">Al guardar, el color principal también se usa en el resto de tu portal. El menú solo se muestra en la tarjeta si activas la casilla.</p>'
     + '</form>'
     + (STORAGE_ENABLED ? bgCardHTML : '')
-    + '<div class="card"><div class="sec-head" style="margin:0"><h3 style="font-size:1rem">Vista previa en vivo</h3></div><div id="designPreview" style="margin-top:12px"></div></div></div>';
+    + '<div class="card"><div class="sec-head" style="margin:0"><h3 style="font-size:1rem">Vista previa en vivo</h3></div><div id="designPreview" style="margin-top:12px"></div></div></div></div></div>';
 
   /* Sellado rápido: preguntar si trajo a un amigo (apagado = sella solo) */
-  h += '<div class="sec-head"><h3>Sellado rápido</h3><p>Al escanear el QR de un cliente</p></div>'
-    + '<div class="card"><label class="checkrow"><input type="checkbox" id="chkPreguntarReferido"'+(b.preguntarReferido===true?" checked":"")+'> Al escanear, preguntar si trajo a un amigo</label>'
-    + '<p class="note" style="margin-top:10px">Si está apagada, al escanear el QR de un cliente el sello se suma solo. Si está prendida, te pregunta si trajo a un amigo (sello doble).</p></div>';
+  h += '<div class="acc sec' + (accIsOpen("sellado", false) ? " open" : "") + '">' + accHead("sellado", false, '<span class="acc-titles"><span class="acc-title">Sellado rápido</span><span class="acc-sub">Al escanear el QR de un cliente · ' + (b.preguntarReferido === true ? 'Pregunta si trajo a un amigo' : 'El sello se suma solo') + '</span></span>')
+    + '<div class="acc-body"><div class="card"><label class="checkrow"><input type="checkbox" id="chkPreguntarReferido"'+(b.preguntarReferido===true?" checked":"")+'> Al escanear, preguntar si trajo a un amigo</label>'
+    + '<p class="note" style="margin-top:10px">Si está apagada, al escanear el QR de un cliente el sello se suma solo. Si está prendida, te pregunta si trajo a un amigo (sello doble).</p></div></div></div>';
 
   document.getElementById("app").innerHTML=h;
   makeQR(document.getElementById("qrPortal"), fullUrl(cardsRoute(b)), 170);
@@ -1553,20 +1702,34 @@ function clientListHTML(b,q){
   if(!cs.length) return '<div class="empty" style="margin-top:14px">Sin clientes que coincidan. Da de alta al primero con el formulario de arriba.</div>';
   var h="";
   cs.forEach(function(c){
-    h += '<div class="client"><div class="avatar" style="background:'+b.color+'">'+initials(c.nombre)+'</div><div class="info">'
-      + '<span class="nm">'+esc(c.nombre)+'</span> <span class="mono">'+c.codigo+'</span>'
+    /* Tarjeta plegable: el encabezado siempre muestra nombre, código,
+       progreso de sellos y si el premio está listo; el sellado rápido
+       (+1 y sello doble) queda al alcance sin abrir la tarjeta. El
+       detalle, el historial y el resto de acciones van en el cuerpo. */
+    var key = "client:" + c.codigo;
+    var premioListo = c.sellos >= b.regla;
+    h += '<div class="client acc' + (accIsOpen(key, false) ? " open" : "") + '" data-acc="' + key + '">'
+      + '<div class="client-head">'
+      + '<button type="button" class="acc-head client-toggle" data-acc-toggle="' + key + '" aria-expanded="' + (accIsOpen(key, false) ? "true" : "false") + '">'
+      + '<span class="avatar" style="background:' + b.color + '">' + initials(c.nombre) + '</span>'
+      + '<span class="acc-titles"><span class="acc-title">' + esc(c.nombre) + '</span><span class="acc-sub">' + c.codigo + ' · ' + c.sellos + ' / ' + b.regla + ' sellos</span></span>'
+      + (premioListo ? '<span class="pill" style="background:var(--brass);color:#fff">Premio listo</span>' : '')
+      + '<span class="spacer"></span><span class="chev">▾</span></button>'
+      + '<span class="client-quick">'
+      + '<button class="btn small primary" data-stamp="1" data-code="'+c.codigo+'" '+(b.estado!=="activo"?"disabled":"")+'>+1 sello</button>'
+      + '<button class="btn small" data-stamp="2" data-code="'+c.codigo+'" '+(b.estado!=="activo"?"disabled":"")+'>Trajo a un amigo · sello doble</button>'
+      + '</span></div>'
+      + '<div class="acc-body"><div class="info">'
       + '<div class="dt">'+esc(c.tel)+' · '+c.visitas+' visitas · última hace '+c.dias+' días</div>'
       + '<div class="bar"><i style="width:'+Math.min(100,Math.round(c.sellos/b.regla*100))+'%;background:'+b.color+'"></i></div>'
       + '<div class="dt"><b style="color:var(--ink)">'+c.sellos+' / '+b.regla+' sellos</b></div>'
       + clientAlerts(c,b)
       + '<div class="btn-row" style="margin-top:10px">'
-      + '<button class="btn small primary" data-stamp="1" data-code="'+c.codigo+'" '+(b.estado!=="activo"?"disabled":"")+'>+1 sello</button>'
-      + '<button class="btn small" data-stamp="2" data-code="'+c.codigo+'" '+(b.estado!=="activo"?"disabled":"")+'>Trajo a un amigo · sello doble</button>'
       + (c.sellos>=b.regla ? '<button class="btn small brass" data-redeem="'+c.codigo+'" '+(b.estado!=="activo"?"disabled":"")+'>Canjear premio</button>' : '')
       + '<a class="btn small" href="'+cardRoute(c)+'">Ver su tarjeta</a>'
       + '<button class="btn small" data-copy="'+esc(qrTextCard(c))+'">Copiar su enlace + código</button>'
       + '<button class="btn small danger" data-delclient="'+c.codigo+'" data-slug="'+b.slug+'">Eliminar</button>'
-      + '</div></div></div>';
+      + '</div></div></div></div>';
   });
   return h;
 }
@@ -1579,6 +1742,7 @@ function svcListHTML(b){
   return h;
 }
 function bindPortal(b){
+  bindAccToggles();
   document.getElementById("btnLogout").addEventListener("click", logout);
   var fc=document.getElementById("formClient");
   if(fc) fc.addEventListener("submit", async function(e){
@@ -1751,6 +1915,7 @@ function portalClient(code){
   return null;
 }
 function bindClientButtons(b){
+  bindAccToggles();
   document.querySelectorAll("[data-stamp]").forEach(function(btn){
     btn.addEventListener("click", async function(){
       var c=portalClient(btn.getAttribute("data-code")); if(!c) return;
@@ -1949,10 +2114,12 @@ async function renderCard(slug, cod){
     + (design.showMenu ? '<div class="card" style="margin-top:12px"><p class="biz-name">Servicios de '+esc(b.nombre)+'</p>'
     + b.servicios.map(function(s){return '<div class="svc"><span><b>'+esc(s.nombre)+'</b></span><span class="pr">'+money(s.precio)+'</span></div>';}).join("")
     + '</div>' : '')
-    + '<div class="card" style="margin-top:12px"><p class="biz-name">Mi historial</p><p class="hist">'
+    + '<div class="card acc' + (accIsOpen("hist:" + c.codigo, false) ? " open" : "") + '" style="margin-top:12px">' + accHead("hist:" + c.codigo, false, '<span class="acc-titles"><span class="acc-title">Mi historial</span><span class="acc-sub">' + (c.historial||[]).length + ' movimientos</span></span>')
+    + '<div class="acc-body"><p class="hist">'
     + (c.historial||[]).map(function(x){ var it=histItem(x); return '<b>'+esc(it.fecha)+'</b> — '+esc(it.texto)+'<br>'; }).join("")
-    + '</p></div></div></div>';
+    + '</p></div></div></div></div>';
   document.getElementById("app").innerHTML=h;
+  bindAccToggles();
   makeQR(document.getElementById("qrCard"), fullUrl(sealRoute(c)), 200);
   document.querySelectorAll("[data-dlqr]").forEach(function(btn){ btn.addEventListener("click",function(){ downloadQR(btn.getAttribute("data-dlqr"), btn.getAttribute("data-name")); }); });
   document.querySelectorAll("[data-copy]").forEach(function(btn){ btn.addEventListener("click",function(){ copyText(btn.getAttribute("data-copy"),"Enlace y código copiados"); }); });
