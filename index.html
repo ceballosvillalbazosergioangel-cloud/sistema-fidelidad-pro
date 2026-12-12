@@ -541,16 +541,19 @@ function waCobroLink(tel, msg){
    y se tratan como barbería. El icono NO es un emoji decorativo: es el
    sello que se marca en la tarjeta del cliente.
    Giro e icono personalizados (`giroPersonalizado`/`iconoPersonalizado`):
-   SOLO el dueño (panel admin) puede ponerlos, para giros fuera de la
-   lista (taller, veterinaria...). Si están vacíos se usa la lista. La
-   exclusividad por zona sigue comparando el tipo de la lista. */
+   para giros fuera de la lista (taller, veterinaria...). El giro lo
+   declara el negocio al registrarse o en el asistente si elige "Otro"
+   (campo obligatorio "¿Qué negocio tienes?") y después solo el dueño
+   (panel admin) puede cambiarlo; el emoji/icono SOLO lo pone el dueño
+   (mientras tanto queda el ⭐ de "Otro"). Si están vacíos se usa la
+   lista. La exclusividad por zona sigue comparando el tipo de la lista. */
 var TIPOS_NEGOCIO = {
   barberia:  {label:"Barbería",     plural:"Barberías",     icono:"✂", premio:"1 corte gratis"},
   pasteleria:{label:"Pastelería",   plural:"Pastelerías",   icono:"🧁", premio:"1 pastel gratis"},
   cafeteria: {label:"Cafetería",    plural:"Cafeterías",    icono:"☕", premio:"1 café gratis"},
   unas:      {label:"Uñas",         plural:"Uñas",          icono:"💅", premio:"1 manicura gratis"},
   estetica:  {label:"Estética",     plural:"Estéticas",     icono:"✨", premio:"1 facial gratis"},
-  otro:      {label:"Otro giro",    plural:"Otros giros",   icono:"⭐", premio:"1 premio gratis"}
+  otro:      {label:"Otro",         plural:"Otros",         icono:"⭐", premio:"1 premio gratis"}
 };
 function tipoNegocioOf(b){ return TIPOS_NEGOCIO[(b && b.tipoNegocio) || "barberia"] || TIPOS_NEGOCIO.barberia; }
 function tipoLabel(b){
@@ -1709,6 +1712,7 @@ async function renderRegistroBarbero(){
     h += '<form class="card" id="formRegBarbero" style="max-width:640px;margin:0 auto"><div class="form-grid c2">'
       + '<label class="f">Nombre de tu negocio<input required name="nombre" placeholder="Ej. Mi negocio"></label>'
       + '<label class="f">Tipo de negocio<select name="tipoNegocio">'+tipoOptsHTML("barberia")+'</select><span>El icono de sello y el premio sugerido cambian según tu tipo de negocio.</span></label>'
+      + '<label class="f" id="giroOtroRegWrap" style="display:none">¿Qué negocio tienes?<input name="giroPersonalizado" maxlength="40" placeholder="Ej. Taller mecánico"><span>Cuéntanos tu giro para identificarte y ponerle el icono a tus tarjetas.</span></label>'
       + '<label class="f">Dueño / encargado<input required name="dueno" placeholder="Nombre completo"></label>'
       + '<label class="f">Teléfono / WhatsApp<input name="tel" placeholder="55 0000 0000"></label>'
       + '<label class="f">Tu correo<input required name="correo" type="email" placeholder="correo@minegocio.mx"' + (currentUser ? ' value="' + esc(currentUser.email || "") + '" readonly' : '') + '></label>'
@@ -1729,6 +1733,15 @@ async function renderRegistroBarbero(){
      sugerido de ese tipo (si la persona no lo ha cambiado a mano:
      una vez que lo edita, ya no se le pisa su texto). */
   var tipoSelReg = f.querySelector('select[name="tipoNegocio"]');
+  var giroRegWrap = document.getElementById("giroOtroRegWrap");
+  var giroReg = f.querySelector('input[name="giroPersonalizado"]');
+  function toggleGiroReg(){
+    var esOtro = tipoSelReg && tipoSelReg.value === "otro";
+    if(giroRegWrap) giroRegWrap.style.display = esOtro ? "" : "none";
+    if(giroReg) giroReg.required = !!esOtro;
+  }
+  if(tipoSelReg) tipoSelReg.addEventListener("change", toggleGiroReg);
+  toggleGiroReg();
   var premioReg = f.querySelector('input[name="premio"]');
   var premioRegEditado = false;
   if(premioReg) premioReg.addEventListener("input", function(){ premioRegEditado = true; });
@@ -1749,6 +1762,8 @@ async function renderRegistroBarbero(){
     if(plan !== "prueba" && plan !== "normal") plan = "normal"; /* el registro público solo ofrece Prueba gratis y Normal; el Premium lo asigna el dueño */
     var tipoNegocio = (d.get("tipoNegocio")||"barberia").toString();
     if(!TIPOS_NEGOCIO[tipoNegocio]) tipoNegocio = "barberia";
+    var giroPersonalizado = (d.get("giroPersonalizado")||"").toString().trim().slice(0, 40);
+    if(tipoNegocio === "otro" && !giroPersonalizado){ errEl.textContent = "Cuéntanos qué negocio tienes (ej. Taller mecánico)."; return; }
     var regla = Math.max(4, Math.min(15, parseInt(d.get("regla"), 10) || 10));
     var premio = (d.get("premio")||TIPOS_NEGOCIO[tipoNegocio].premio).toString();
     var color = (d.get("color")||"#a97e12").toString();
@@ -1771,12 +1786,16 @@ async function renderRegistroBarbero(){
       var old = await getDoc(doc(db, "solicitudesBarbero", uid));
       if(old.exists() && old.data().estado === "pendiente"){ toast("Ya tienes una solicitud en revisión"); router(); return; }
       if(old.exists() && old.data().estado === "aprobada"){ toast("Tu negocio ya fue aprobado"); router(); return; }
-      await setDoc(doc(db, "solicitudesBarbero", uid), {
+      var solData = {
         nombre: nombre, dueno: dueno, tel: tel, correo: correo, plan: plan,
         regla: regla, premio: premio, color: color, estado: "pendiente",
         tipoNegocio: tipoNegocio,
         createdAt: serverTimestamp()
-      });
+      };
+      /* Si eligió "Otro", su giro viaja en la solicitud para que el
+         dueño lo identifique y le asigne el emoji al aprobar. */
+      if(tipoNegocio === "otro") solData.giroPersonalizado = giroPersonalizado;
+      await setDoc(doc(db, "solicitudesBarbero", uid), solData);
       toast("Solicitud enviada: el dueño la revisará");
       router();
     } catch(err){ errEl.textContent = errMsg(err); }
@@ -2288,6 +2307,7 @@ function bindAdmin(){
           slug: slug, acceso: code((s.nombre.replace(/[^A-Za-z]/g,"").slice(0,3).toUpperCase()||"BAR")), color: s.color,
           regla: s.regla, premio: s.premio, trialDias: trialDias, zona: "", exclusivo: false,
           tipoNegocio: tipoNegocio,
+          giroPersonalizado: (tipoNegocio === "otro" && typeof s.giroPersonalizado === "string") ? s.giroPersonalizado.trim().slice(0, 40) : "",
           servicios: defaultServicios(tipoNegocio),
           barberUid: s.uid, barberEmail: s.correo, demo: false, setupDone: true, createdAt: serverTimestamp(),
           trialEndsAt: s.plan === "prueba" ? trialEndsAtFrom(trialDias) : null };
@@ -2399,6 +2419,7 @@ function setupWizardHTML(b){
     + '<div><p class="note"><b>1 · Tu negocio</b></p><div class="form-grid c2" style="margin-top:8px">'
     + '<label class="f">Nombre de tu negocio<input required name="nombre" maxlength="100" placeholder="Ej. Barbería El Faro" value="' + esc(nombreVal) + '"></label>'
     + '<label class="f">Tipo de negocio<select name="tipoNegocio">' + tipoOptsHTML(b.tipoNegocio) + '</select></label>'
+    + '<label class="f" id="giroOtroSetupWrap" style="display:' + ((b.tipoNegocio === "otro") ? '' : 'none') + '">¿Qué negocio tienes?<input name="giroPersonalizado" maxlength="40" placeholder="Ej. Taller mecánico" value="' + esc(b.giroPersonalizado || "") + '"><span>Cuéntanos tu giro para identificarte y ponerle el icono a tus tarjetas.</span></label>'
     + '<label class="f">Tu nombre (dueño o encargado)<input name="dueno" maxlength="100" placeholder="Ej. Axel Rojas" value="' + esc(duenoVal) + '"></label>'
     + '<label class="f">Teléfono / WhatsApp<input name="tel" maxlength="30" placeholder="55 0000 0000" value="' + esc(b.tel || "") + '"></label>'
     + '<label class="f">Zona / colonia<input name="zona" maxlength="80" placeholder="Ej. Iztapalapa, Col. Centro" value="' + esc(b.zona || "") + '"></label>'
@@ -2447,6 +2468,7 @@ function bindSetupWizard(b){
     var tmp = Object.assign({}, b, {
       nombre: (d.get("nombre") || "").toString().trim() || "Tu negocio",
       tipoNegocio: TIPOS_NEGOCIO[tipo] ? tipo : "barberia",
+      giroPersonalizado: tipo === "otro" ? (d.get("giroPersonalizado") || "").toString().trim().slice(0, 40) : "",
       premio: (d.get("premio") || "").toString().trim() || TIPOS_NEGOCIO[tipo].premio,
       regla: Math.max(4, Math.min(15, parseInt(d.get("regla"), 10) || b.regla || 10)),
       color: color
@@ -2456,9 +2478,18 @@ function bindSetupWizard(b){
     el.innerHTML = bankCardHTML(sample, tmp, design, null);
   }
   var tipoSel = form.querySelector('select[name="tipoNegocio"]');
+  var giroSetupWrap = document.getElementById("giroOtroSetupWrap");
+  var giroSetup = form.querySelector('input[name="giroPersonalizado"]');
+  function toggleGiroSetup(){
+    var esOtro = tipoSel && tipoSel.value === "otro";
+    if(giroSetupWrap) giroSetupWrap.style.display = esOtro ? "" : "none";
+    if(giroSetup) giroSetup.required = !!esOtro;
+  }
+  toggleGiroSetup();
   var premioInp = form.querySelector('input[name="premio"]');
   var premioAuto = premioInp.value;
   tipoSel.addEventListener("change", function(){
+    toggleGiroSetup();
     /* Si el premio sigue siendo el sugerido, se actualiza con el tipo;
        si el dueño ya lo escribió a mano, se respeta. */
     if(premioInp.value === premioAuto){ premioInp.value = TIPOS_NEGOCIO[tipoSel.value].premio; premioAuto = premioInp.value; }
@@ -2474,6 +2505,8 @@ function bindSetupWizard(b){
     if(!nombre || /^espacio\s+\d+$/i.test(nombre)){ errEl.textContent = "Escribe el nombre de tu negocio para dejarlo listo."; return; }
     var tipo = (d.get("tipoNegocio") || "barberia").toString();
     if(!TIPOS_NEGOCIO[tipo]) tipo = "barberia";
+    var giroSetupVal = (d.get("giroPersonalizado") || "").toString().trim().slice(0, 40);
+    if(tipo === "otro" && !giroSetupVal){ errEl.textContent = "Cuéntanos qué negocio tienes (ej. Taller mecánico)."; return; }
     var color = (d.get("color") || b.color || "#a97e12").toString();
     if(!/^#[0-9a-fA-F]{6}$/.test(color)) color = "#a97e12";
     var servicios = [];
@@ -2485,6 +2518,11 @@ function bindSetupWizard(b){
     var patch = {
       nombre: nombre,
       tipoNegocio: tipo,
+      /* Giro declarado si eligió "Otro"; si cambió de "Otro" a un tipo
+         de la lista se limpia, y si el dueño ya le había puesto un giro
+         a un tipo de la lista se respeta. El emoji no lo pone el
+         negocio: queda el ⭐ hasta que el dueño lo cambie en admin. */
+      giroPersonalizado: tipo === "otro" ? giroSetupVal : (b.tipoNegocio === "otro" ? "" : (b.giroPersonalizado || "")),
       dueno: (d.get("dueno") || "").toString().trim().slice(0, 100),
       tel: (d.get("tel") || "").toString().trim().slice(0, 30),
       zona: (d.get("zona") || "").toString().trim().slice(0, 80),
