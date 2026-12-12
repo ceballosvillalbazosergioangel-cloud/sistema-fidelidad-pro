@@ -252,6 +252,39 @@ input[type="color"]{padding:4px;height:2.75rem}
 .client-head{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 .client-head .acc-head{flex:1;min-width:220px}
 .client-quick{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+
+/* ---------- QR grande para sellar rápido ---------- */
+.btn.blue{background:#0b6bff;color:#fff;border-color:#0b6bff}
+.qr-big-btn{display:flex;align-items:center;justify-content:center;gap:10px;width:100%;max-width:560px;margin:14px auto 0;padding:18px 20px;border:none;border-radius:16px;background:#0b6bff;color:#fff;font:inherit;font-size:1.08rem;font-weight:800;cursor:pointer;box-shadow:0 14px 30px rgba(11,107,255,.35)}
+.qr-big-btn:active{transform:scale(.99)}
+.loyal.bank .bank-qrbox[data-qrbig]{cursor:pointer}
+.qr-overlay{position:fixed;inset:0;background:#fff;color:#0a0a0a;z-index:130;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:28px 20px calc(28px + env(safe-area-inset-bottom,0px));text-align:center}
+.qr-overlay-biz{font-size:clamp(1.3rem,6vw,2rem);font-weight:900;letter-spacing:.02em;text-transform:uppercase;overflow-wrap:anywhere}
+.qr-overlay-client{font-size:1.05rem;color:#5b6b7d;font-weight:600}
+.qr-big-box{width:min(88vw,58vh,440px);aspect-ratio:1;line-height:0}
+.qr-big-box img,.qr-big-box canvas{width:100%!important;height:100%!important}
+.qr-overlay-hint{font-size:1.05rem;font-weight:800}
+.qr-overlay-close{background:#0a0a0a;color:#fff;border-color:#0a0a0a;border-radius:999px;padding:14px 44px;font-size:1rem;font-weight:800}
+
+/* ---------- Wallet "Mis tarjetas" estilo banco ---------- */
+.wallet-stack{container-type:inline-size;padding:4px 2px 14px}
+.wallet-card{display:flex;flex-direction:column;position:relative;width:100%;aspect-ratio:1.586/1;box-sizing:border-box;overflow:hidden;text-decoration:none;border:1.5px solid var(--card-accent,#0b6bff);border-radius:5.5cqw;padding:4.2cqw 5cqw;box-shadow:0 16px 34px rgba(0,0,0,.42)}
+.wallet-card .w-head{display:flex;align-items:center;gap:3cqw;position:relative;z-index:1}
+.wallet-card .w-head svg{width:9cqw;height:auto}
+.wallet-card .w-bizwrap{min-width:0;flex:1}
+.wallet-card .w-biz{font-size:5cqw;font-weight:900;line-height:1.1;overflow-wrap:anywhere}
+.wallet-card .w-biz[style]{font-size:6.6cqw!important}
+.wallet-card .w-type{opacity:.72;font-size:2.5cqw;margin-top:.6cqw;letter-spacing:.08em;text-transform:uppercase}
+.wallet-card .w-chip{flex:none;width:13cqw;height:9.5cqw;border-radius:2cqw;background:linear-gradient(145deg,#e8c766,#b98a1d);box-shadow:inset 0 0 0 .5cqw rgba(90,64,0,.45);position:relative}
+.wallet-card .w-chip::before,.wallet-card .w-chip::after{content:"";position:absolute;background:rgba(90,64,0,.55)}
+.wallet-card .w-chip::before{left:0;right:0;top:50%;height:.5cqw;transform:translateY(-50%)}
+.wallet-card .w-chip::after{top:0;bottom:0;left:50%;width:.5cqw;transform:translateX(-50%)}
+.wallet-card .w-info{margin-top:auto;padding-top:4cqw;font-size:3.4cqw;font-weight:600;position:relative;z-index:1;overflow-wrap:anywhere}
+.wallet-card .w-foot{display:flex;justify-content:space-between;align-items:baseline;gap:3cqw;margin-top:auto;padding-top:2.4cqw;position:relative;z-index:1}
+.wallet-card .w-name{font-size:3.9cqw;font-weight:900;letter-spacing:.06em;text-transform:uppercase;overflow-wrap:anywhere}
+.wallet-card .w-code{opacity:.75;font-size:3.2cqw;font-weight:600;flex:none}
+.wallet-card .w-bar{height:1.9cqw;border-radius:99px;background:color-mix(in srgb,var(--card-ink,#fff) 18%,transparent);overflow:hidden;margin-top:1.8cqw;position:relative;z-index:1}
+.wallet-card .w-bar i{display:block;height:100%;border-radius:99px;background:linear-gradient(90deg,var(--card-accent,#0b6bff),color-mix(in srgb,var(--card-accent,#0b6bff) 55%,#fff))}
 </style>
 <script>
 /* Los enlaces viejos (GitHub Pages) redirigen a la dirección nueva y corta. */
@@ -823,7 +856,7 @@ function bankCardHTML(c, b, design, qrId){
   if(c.visitas != null) meta.push(c.visitas + (c.visitas === 1 ? " visita" : " visitas"));
   if(c.tel) meta.push(esc(c.tel));
   var qr = qrId
-    ? '<div class="qrbox bank-qrbox" id="' + qrId + '"></div>'
+    ? '<div class="qrbox bank-qrbox" id="' + qrId + '" role="button" tabindex="0" data-qrbig="1" title="Toca para ver el QR grande" aria-label="Mostrar QR grande para sellar"></div>'
     : '<div class="qrbox bank-qrbox bank-qr-fake" aria-hidden="true">' + nexoMarkPlain(44, "#0a0a0a") + '</div>';
   return '<div class="loyal bank' + (regla > 10 ? " tall" : "") + ' style-' + design.style + '" style="' + bankCardStyleAttr(design, b) + '">'
     + '<div class="bank-head">' + nexoMarkPlain(34)
@@ -840,6 +873,41 @@ function bankCardHTML(c, b, design, qrId){
     + '<div class="bank-foot">NEXO · Conectamos negocios. Creamos lealtad.</div></div>'
     + '<div class="bank-qr"><span class="bank-qr-lab">Escanear para<br>sumar sello</span>' + qr + '</div></div>'
     + '</div>';
+}
+
+/* ---------- QR grande para sellar rápido ----------
+   Botón azul bajo la tarjeta (o tocar el QR chico) abre el QR de
+   sellado ENORME a pantalla completa fondo blanco, para que el
+   negocio lo escanee con su cámara sin batallar. Mismo destino
+   #/sellar/{slug}/{code} de siempre; solo cambia el tamaño. */
+function showBigQR(c, b){
+  var old = document.getElementById("qrBigOverlay");
+  if(old) old.remove();
+  var ov = document.createElement("div");
+  ov.id = "qrBigOverlay";
+  ov.className = "qr-overlay";
+  ov.setAttribute("role", "dialog");
+  ov.setAttribute("aria-modal", "true");
+  ov.setAttribute("aria-label", "QR grande para sellar");
+  ov.innerHTML = '<div class="qr-overlay-biz">' + esc(b.nombre) + '</div>'
+    + '<div class="qr-overlay-client">' + esc(c.nombre) + ' · ' + esc(c.codigo) + '</div>'
+    + '<div class="qr-big-box" id="qrBigBox"></div>'
+    + '<div class="qr-overlay-hint">Apunta tu cámara para sumar el sello</div>'
+    + '<button class="btn qr-overlay-close" type="button" id="qrBigClose">Cerrar</button>';
+  document.body.appendChild(ov);
+  makeQR(document.getElementById("qrBigBox"), fullUrl(sealRoute(c)), 640);
+  var prevOverflow = document.body.style.overflow;
+  document.body.style.overflow = "hidden";
+  function close(){
+    ov.remove();
+    document.body.style.overflow = prevOverflow;
+    document.removeEventListener("keydown", onKey);
+  }
+  function onKey(e){ if(e.key === "Escape") close(); }
+  document.addEventListener("keydown", onKey);
+  ov.addEventListener("click", function(e){ if(e.target === ov) close(); });
+  document.getElementById("qrBigClose").addEventListener("click", close);
+  document.getElementById("qrBigClose").focus();
 }
 
 /* ---------- Ajustes del dueño (valores por defecto) ----------
@@ -2386,17 +2454,21 @@ function bindWalletForms(){
 function walletCardHTML(b, c, i){
   var design = getCardDesign(b);
   var regla = b.regla || 10;
-  var sellos = c.sellos || 0;
+  var sellos = Math.min(c.sellos || 0, regla);
   var pct = Math.min(100, Math.round(sellos / regla * 100));
-  var listo = sellos >= regla;
-  return '<a href="' + cardRoute(c) + '" aria-label="Abrir mi tarjeta de ' + esc(b.nombre) + '" style="' + cardStyleAttr(design, b)
-    + 'display:block;position:relative;z-index:' + (i + 1) + ';height:196px;box-sizing:border-box;overflow:hidden;text-decoration:none;padding:18px 20px;box-shadow:0 12px 26px rgba(0,0,0,.38);margin-top:' + (i === 0 ? "0" : "-128px") + ';">'
-    + '<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px">'
-    + '<div style="' + (cardFontOf(b).script ? "font-size:1.7rem;font-weight:400;line-height:1.1" : "font-size:1.25rem;font-weight:900;line-height:1.15") + '">' + tipoNegocioOf(b).icono + ' ' + esc(b.nombre) + '</div>'
-    + '<div style="flex:none;font-weight:900;background:rgba(255,255,255,.22);border-radius:999px;padding:4px 10px;font-size:.9rem">' + sellos + '/' + regla + ' sellos</div></div>'
-    + '<div style="opacity:.92;font-size:.92rem;margin-top:6px">' + esc(tipoLabel(b)) + ' · Premio: ' + esc(b.premio) + (listo ? ' · <b>¡Premio listo!</b>' : '') + '</div>'
-    + '<div style="position:absolute;left:20px;right:20px;bottom:16px"><div style="font-weight:700;margin-bottom:8px">' + esc(c.nombre) + '</div>'
-    + '<div style="height:8px;border-radius:999px;background:rgba(255,255,255,.28);overflow:hidden"><i style="display:block;height:100%;width:' + pct + '%;background:#fff"></i></div></div>'
+  var faltan = regla - sellos;
+  var info = faltan <= 0
+    ? sellos + ' / ' + regla + ' sellos · <b>¡Premio listo!</b> ' + esc(b.premio)
+    : sellos + ' / ' + regla + ' sellos · te ' + (faltan === 1 ? 'falta 1' : 'faltan ' + faltan) + ' para ' + esc(b.premio);
+  return '<a class="wallet-card style-' + design.style + '" href="' + cardRoute(c) + '" aria-label="Abrir mi tarjeta de ' + esc(b.nombre) + '" style="' + bankCardStyleAttr(design, b)
+    + 'z-index:' + (i + 1) + ';margin-top:' + (i === 0 ? "0" : "-45cqw") + ';">'
+    + '<div class="w-head">' + nexoMarkPlain(30)
+    + '<div class="w-bizwrap"><div class="w-biz"' + bizTitleStyle(b) + '>' + esc(b.nombre) + '</div>'
+    + '<div class="w-type">' + esc(tipoLabel(b)) + ' · Tarjeta de fidelidad</div></div>'
+    + '<span class="w-chip" aria-hidden="true"></span></div>'
+    + '<div class="w-info">' + info + '</div>'
+    + '<div class="w-foot"><span class="w-name">' + esc(c.nombre) + '</span><span class="w-code">' + esc(c.codigo) + '</span></div>'
+    + '<div class="w-bar"><i style="width:' + pct + '%"></i></div>'
     + '</a>';
 }
 async function renderWalletView(email){
@@ -2404,7 +2476,7 @@ async function renderWalletView(email){
   var h = '<div class="hero"><h2>Mis <em>tarjetas</em></h2><p>' + esc(email) + ' · Toca una tarjeta para abrirla.</p></div>'
     + '<div style="max-width:430px;margin:0 auto">'
     + '<div id="walletStack"><div class="empty">Cargando tus tarjetas…</div></div>'
-    + '<div class="btn-row" style="justify-content:center;margin-top:16px"><button class="btn" type="button" id="btnWalletChange">Cambiar de correo</button><button class="btn" type="button" id="btnWalletCode">Entrar con código</button></div>'
+    + '<div class="btn-row" style="justify-content:center;margin-top:16px"><button class="btn" type="button" id="btnWalletChange">Cambiar de correo</button><button class="btn blue" type="button" id="btnWalletCode">Entrar con código</button></div>'
     + walletFormsHTML(email, false)
     + '</div>';
   document.getElementById("app").innerHTML = h;
@@ -2433,7 +2505,7 @@ async function renderWalletView(email){
     if(forms) forms.style.display = "";
     return;
   }
-  stack.innerHTML = '<div style="padding:4px 2px 14px">' + items.map(function(it, i){ return walletCardHTML(it.b, it.c, i); }).join("") + '</div>';
+  stack.innerHTML = '<div class="wallet-stack">' + items.map(function(it, i){ return walletCardHTML(it.b, it.c, i); }).join("") + '</div>';
 }
 
 /* Nota: por seguridad, la lista de tarjetas de un negocio solo la ven
@@ -2592,7 +2664,8 @@ async function renderCard(slug, cod){
   if(c.email){ ensureWalletEntry(c.email, slug, cod); if(myRole === "public") saveMyEmail(normEmail(c.email)); }
   var alerts = clientAlerts(c,b);
   var h='<div class="hero"><h2>Mi tarjeta</h2></div><div class="grid cols2">'
-    + bankCardHTML(c, b, design, "qrCard")
+    + '<div>' + bankCardHTML(c, b, design, "qrCard")
+    + '<button class="qr-big-btn" type="button" id="btnBigQR">▦ Mostrar QR para sellar</button></div>'
     + '<div>'
     + (alerts ? '<div class="card"><p class="biz-name">Tu progreso</p>'
       + '<p class="note" style="margin-top:10px">'+pct+'% del camino · '+c.visitas+' visitas en total · última visita hace '+c.dias+' días.</p>'
@@ -2610,6 +2683,13 @@ async function renderCard(slug, cod){
   document.getElementById("app").innerHTML=h;
   bindAccToggles();
   makeQR(document.getElementById("qrCard"), fullUrl(sealRoute(c)), 200);
+  var btnBigQR = document.getElementById("btnBigQR");
+  if(btnBigQR) btnBigQR.addEventListener("click", function(){ showBigQR(c, b); });
+  var qrCardEl = document.getElementById("qrCard");
+  if(qrCardEl){
+    qrCardEl.addEventListener("click", function(){ showBigQR(c, b); });
+    qrCardEl.addEventListener("keydown", function(e){ if(e.key === "Enter" || e.key === " "){ e.preventDefault(); showBigQR(c, b); } });
+  }
   document.querySelectorAll("[data-dlqr]").forEach(function(btn){ btn.addEventListener("click",function(){ downloadQR(btn.getAttribute("data-dlqr"), btn.getAttribute("data-name")); }); });
   document.querySelectorAll("[data-copy]").forEach(function(btn){ btn.addEventListener("click",function(){ copyText(btn.getAttribute("data-copy"),"Enlace y código copiados"); }); });
   document.querySelectorAll("[data-forget]").forEach(function(btn){ btn.addEventListener("click",function(){ forgetMyCard(slug); location.hash = cardsRoute(b); }); });
