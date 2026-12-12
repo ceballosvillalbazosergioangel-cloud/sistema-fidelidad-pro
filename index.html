@@ -377,6 +377,17 @@ const FIREBASE_CONFIGURED = firebaseConfig.apiKey !== "TU_API_KEY"
    true y publicar las reglas de Storage (storage.rules). */
 var STORAGE_ENABLED = false;
 
+/* ---------- Funciones en pausa (decisión de Sergio, 2026-12-12) ----------
+   La notificación de prueba no llegó a su teléfono, así que
+   notificaciones push y foto de fondo quedan DESACTIVADAS y no
+   visibles en portal, tarjeta ni wallet. El código, las reglas,
+   los tokens y la cola quedan dormidos, sin borrarse.
+   PARA REACTIVAR (cuando se encienda Blaze + servidor de envío):
+   poner NOTIFICACIONES_ENABLED = true y FOTO_FONDO_ENABLED = true
+   (y STORAGE_ENABLED = true para la subida de la foto). */
+var NOTIFICACIONES_ENABLED = false;
+var FOTO_FONDO_ENABLED = false;
+
 /* ---------- Notificaciones push (FCM) ----------
    FASE 1: el cliente puede activar notificaciones en su tarjeta/wallet
    y el negocio puede dejar mensajes en cola desde su portal. El ENVÍO
@@ -387,7 +398,7 @@ var STORAGE_ENABLED = false;
    la clave pública aquí abajo. Mientras esté vacía, el botón del
    cliente NO aparece y la app se comporta igual que hoy. */
 var VAPID_KEY = "BJ90FjopjGjZa335Palv_yN1EcLEcJM-DIJ29AvqCY67yCPdCPvu-Dk2SmJJzTdGzjaHdH5V0TTDuYTLcfFYNfE"; /* ← PEGAR AQUÍ la clave pública VAPID (Web Push) */
-function pushConfigured(){ return typeof VAPID_KEY === "string" && VAPID_KEY.trim().length > 20; }
+function pushConfigured(){ return NOTIFICACIONES_ENABLED && typeof VAPID_KEY === "string" && VAPID_KEY.trim().length > 20; }
 
 var PLANS = {
   prueba:       {name:"Prueba gratis", price:0},
@@ -408,6 +419,13 @@ function planInfo(plan){ return PLANS[plan] || {name: (plan || "Sin plan"), pric
    Premium ($249) y en Personalizado (el dueño decide el precio, así
    que también los incluye). Prueba, Normal y planes viejos NO. */
 function esPremium(b){ return !!b && (b.plan === "premium" || b.plan === "personalizado"); }
+/* Plan que VE el negocio en su portal: por ahora solo Prueba gratis
+   o Normal $199 (Premium/Personalizado son herramienta interna del
+   panel del dueño y no se muestran a negocios ni al público). */
+function planVisibleInfo(b){
+  if(b && b.plan === "prueba") return PLANS.prueba;
+  return PLANS.normal;
+}
 /* Lo que realmente paga el negocio al mes. Si ya tiene precioMensual
    guardado, ese manda; si no (negocios viejos), se usa el precio base
    de su plan. Así el MRR nunca se rompe por falta del campo. */
@@ -711,7 +729,7 @@ function refreshPushToken(cards){
   }).catch(function(){});
 }
 function pushButtonHTML(){
-  if(!pushSupported()) return "";
+  if(!NOTIFICACIONES_ENABLED || !pushSupported()) return "";
   if(Notification.permission === "denied") return "";
   if(Notification.permission === "granted")
     return '<div class="card" style="margin-top:12px"><p class="biz-name">Notificaciones activadas</p>'
@@ -1646,7 +1664,7 @@ async function renderRegistroBarbero(){
       + '<label class="f">Teléfono / WhatsApp<input name="tel" placeholder="55 0000 0000"></label>'
       + '<label class="f">Tu correo<input required name="correo" type="email" placeholder="correo@minegocio.mx"' + (currentUser ? ' value="' + esc(currentUser.email || "") + '" readonly' : '') + '></label>'
       + (currentUser ? '' : '<label class="f">Contraseña (mín. 6 caracteres)<input required name="password" type="password" minlength="6" placeholder="••••••••"></label>')
-      + '<label class="f">Plan<select name="plan"><option value="prueba">Prueba gratis</option><option value="normal" selected>Normal — $199/mes</option></select><span>El plan Premium ($249/mes, con exclusividad en tu zona, notificaciones a tus clientes y foto de fondo en tu tarjeta) lo asigna el dueño desde su panel.</span></label>'
+      + '<label class="f">Plan<select name="plan"><option value="prueba">Prueba gratis</option><option value="normal" selected>Normal — $199/mes</option></select></label>'
       + '<label class="f">Sellos para el premio<input name="regla" type="number" min="4" max="15" value="10"></label>'
       + '<label class="f">Premio<input name="premio" value="1 corte gratis"></label>'
       + '<label class="f">Color de tu marca<input name="color" type="color" value="#a97e12"></label>'
@@ -2003,12 +2021,12 @@ async function renderAdmin(){
   h += '<div class="btn-row"><button class="btn" data-export="all">Exportar base completa (CSV)</button></div></div></div></div>';
 
   /* --- Precios --- */
-  h += '<div class="acc sec' + (accIsOpen("precios", false) ? " open" : "") + '">' + accHead("precios", false, '<span class="acc-titles"><span class="acc-title">Cuánto cobrar por negocio</span><span class="acc-sub">Precios de mercado en México, en pesos</span></span><span class="acc-sum"><span class="pill" style="background:var(--surface2)">Prueba $0 · Normal $199 · Premium $249</span></span>')
+  h += '<div class="acc sec' + (accIsOpen("precios", false) ? " open" : "") + '">' + accHead("precios", false, '<span class="acc-titles"><span class="acc-title">Cuánto cobrar por negocio</span><span class="acc-sub">Precios de mercado en México, en pesos</span></span><span class="acc-sum"><span class="pill" style="background:var(--surface2)">Prueba $0 · Normal $199' + (NOTIFICACIONES_ENABLED ? ' · Premium $249' : '') + '</span></span>')
     + '<div class="acc-body"><div class="grid cols3">'
     + '<div class="card"><p class="biz-name">Prueba gratis</p><p class="biz-meta">Sin pagar, para que lo pruebe</p><div class="kpi" style="box-shadow:none;border:none;padding:10px 0 0"><div class="val">$0</div></div><p class="note">Tú eliges cuántos días dura su prueba (por defecto ' + OWNER_DEFAULTS.trialDiasDefault + ' días, se cambia en Ajustes del dueño).</p></div>'
-    + '<div class="card" style="border-color:var(--brass)"><p class="biz-name">Normal · recomendado</p><p class="biz-meta">El plan normal de venta</p><div class="kpi" style="box-shadow:none;border:none;padding:10px 0 0"><div class="val">$199<span style="font-size:.9rem;color:var(--muted)">/mes</span></div></div><p class="note">Portal, tarjetas, sellos, referidos, menú y diseño de tu tarjeta. Las notificaciones a tus clientes y la foto de fondo van en Premium. Un servicio promedio cuesta $180–$190: con 2 visitas extra al mes, el negocio ya lo pagó.</p></div>'
-    + '<div class="card"><p class="biz-name">Premium</p><p class="biz-meta">Normal + exclusividad, notificaciones y foto de fondo</p><div class="kpi" style="box-shadow:none;border:none;padding:10px 0 0"><div class="val">$249<span style="font-size:.9rem;color:var(--muted)">/mes</span></div></div><p class="note">Todo lo del Normal y además: es el único negocio de su tipo con NEXO en su zona, puede mandar notificaciones push a sus clientes y poner foto de fondo en su tarjeta. Márcalo como “Exclusiva en su zona” en su editor.</p></div>'
-    + '<div class="card"><p class="biz-name">Personalizado</p><p class="biz-meta">Precio de amigos</p><div class="kpi" style="box-shadow:none;border:none;padding:10px 0 0"><div class="val">Tú eliges</div></div><p class="note">Incluye los beneficios Premium (notificaciones y foto de fondo). Ponle el precio mensual que quieras a ese negocio, desde su editor. El MRR suma lo que realmente paga cada uno.</p></div>'
+    + '<div class="card" style="border-color:var(--brass)"><p class="biz-name">Normal · recomendado</p><p class="biz-meta">El plan normal de venta</p><div class="kpi" style="box-shadow:none;border:none;padding:10px 0 0"><div class="val">$199<span style="font-size:.9rem;color:var(--muted)">/mes</span></div></div><p class="note">Portal, tarjetas, sellos, referidos, menú y diseño de tu tarjeta. Un servicio promedio cuesta $180–$190: con 2 visitas extra al mes, el negocio ya lo pagó.</p></div>'
+    + (NOTIFICACIONES_ENABLED ? '<div class="card"><p class="biz-name">Premium</p><p class="biz-meta">Normal + exclusividad, notificaciones y foto de fondo</p><div class="kpi" style="box-shadow:none;border:none;padding:10px 0 0"><div class="val">$249<span style="font-size:.9rem;color:var(--muted)">/mes</span></div></div><p class="note">Todo lo del Normal y además: es el único negocio de su tipo con NEXO en su zona, puede mandar notificaciones push a sus clientes y poner foto de fondo en su tarjeta. Márcalo como “Exclusiva en su zona” en su editor.</p></div>' : '')
+    + (NOTIFICACIONES_ENABLED ? '<div class="card"><p class="biz-name">Personalizado</p><p class="biz-meta">Precio de amigos</p><div class="kpi" style="box-shadow:none;border:none;padding:10px 0 0"><div class="val">Tú eliges</div></div><p class="note">Incluye los beneficios Premium (notificaciones y foto de fondo). Ponle el precio mensual que quieras a ese negocio, desde su editor. El MRR suma lo que realmente paga cada uno.</p></div>' : '')
     + '</div>'
     + '<div class="card" style="margin-top:12px"><p class="biz-name">Tu calculadora (con el plan Normal, $199)</p><div class="stat-mini" style="border:none;margin-top:6px">'
     + '<div><b>10 negocios</b><span>$1,990 / mes</span></div><div><b>30 negocios</b><span>$5,970 / mes</span></div><div><b>50 negocios</b><span>$9,950 / mes</span></div><div><b>100 negocios</b><span>$19,900 / mes</span></div></div>'
@@ -2437,7 +2455,7 @@ async function renderPortalHome(){
     if(seq !== ROUTER_SEQ) return;
     var h='<div class="hero"><h2>Portal del <em>negocio</em></h2><p>Como dueño puedes abrir el portal de cualquier negocio. Cada negocio entra al suyo con su correo y contraseña.</p></div><div class="grid cols2">';
     SHOPS.forEach(function(b){
-      h += '<article class="card"><div class="top"><div style="display:flex;gap:10px"><span class="dot" style="background:'+b.color+'"></span><div><p class="biz-name">'+esc(b.nombre)+'</p><p class="biz-meta">'+esc(b.dueno)+' · '+esc(tipoLabel(b))+' · Plan '+planInfo(b.plan).name+'</p></div></div>'+estadoPill(b)+'</div>'
+      h += '<article class="card"><div class="top"><div style="display:flex;gap:10px"><span class="dot" style="background:'+b.color+'"></span><div><p class="biz-name">'+esc(b.nombre)+'</p><p class="biz-meta">'+esc(b.dueno)+' · '+esc(tipoLabel(b))+' · Plan '+planVisibleInfo(b).name+'</p></div></div>'+estadoPill(b)+'</div>'
         + '<div class="btn-row"><a class="btn primary small" href="'+portalRoute(b)+'">Abrir su portal</a></div></article>';
     });
     h += '</div>';
@@ -2477,7 +2495,7 @@ async function renderPortal(slug){
   var premios = cs.filter(function(c){return c.sellos>=b.regla;}).length;
   var riesgo = cs.filter(function(c){return c.dias>=28;}).length;
 
-  var h='<div class="hero"><h2 style="color:'+b.color+'">'+esc(b.nombre)+'</h2><p>Portal de '+esc(b.dueno)+' · '+esc(tipoLabel(b))+' · Plan '+planInfo(b.plan).name+' ('+money(precioMensual(b))+'/mes) · '+estadoPill(b)+' &nbsp;Regla: <b>'+b.regla+' sellos = '+esc(b.premio)+'</b></p>'
+  var h='<div class="hero"><h2 style="color:'+b.color+'">'+esc(b.nombre)+'</h2><p>Portal de '+esc(b.dueno)+' · '+esc(tipoLabel(b))+' · Plan '+planVisibleInfo(b).name+' ('+money(planVisibleInfo(b).price)+'/mes) · '+estadoPill(b)+' &nbsp;Regla: <b>'+b.regla+' sellos = '+esc(b.premio)+'</b></p>'
     + '<div class="authrow" style="margin-top:14px"><button class="btn small" id="btnLogout">Cerrar sesión</button></div></div>';
 
   if(b.estado!=="activo") h+='<div class="alert red" style="margin-top:14px"><b>Servicio '+b.estado+'.</b> El dueño de NEXO debe reactivarlo desde el módulo 01 para seguir sellando.</div>';
@@ -2535,7 +2553,9 @@ async function renderPortal(slug){
      fallaría al subir, así que se muestra "en preparación"). Para
      Prueba/Normal se muestra bloqueada con el upsell, sin subida. */
   var bgCardHTML;
-  if(esPremium(b) && STORAGE_ENABLED){
+  if(!FOTO_FONDO_ENABLED){
+    bgCardHTML = "";
+  } else if(esPremium(b) && STORAGE_ENABLED){
     bgCardHTML = '<div class="card"><div class="sec-head" style="margin:0"><h3 style="font-size:1rem">Imagen de fondo de mi tarjeta</h3></div>'
       + '<p class="note">Incluido en tu plan Premium. Sube una foto o imagen (JPG o PNG, máx. 2 MB). Se muestra detrás de tus sellos con un velo oscuro para que todo se lea bien. Si no subes nada, queda tu color de siempre.</p>'
       + (b.cardBgUrl ? '<div class="qr-wrap" style="margin-top:10px"><img src="'+esc(b.cardBgUrl)+'" alt="Fondo actual de la tarjeta" style="max-width:220px;border-radius:10px"><span class="cap">Tu imagen actual</span></div>' : '')
@@ -2586,8 +2606,9 @@ async function renderPortal(slug){
      deja el mensaje en cola (el envío real se activa al conectar el
      servidor; mientras tanto queda "en cola", sin fingir envío).
      Prueba/Normal ven la sección bloqueada con el upsell, sin
-     formulario ni cola. Las reglas también lo exigen al crear. */
-  if(esPremium(b)){
+     formulario ni cola. Las reglas también lo exigen al crear.
+     Con NOTIFICACIONES_ENABLED en false no se muestra nada. */
+  if(NOTIFICACIONES_ENABLED && esPremium(b)){
   var audCounts = {
     todos: cs.length,
     casi_premio: cs.filter(function(c){ return c.sellos === b.regla - 1; }).length,
@@ -2613,7 +2634,7 @@ async function renderPortal(slug){
     + '<p class="note" id="notifStatus"></p></form>'
     + '<div class="card" style="margin-top:12px"><div class="sec-head" style="margin:0"><h3 style="font-size:1rem">Mensajes en cola</h3></div><div id="notifQueue"><div class="empty">Cargando…</div></div></div>'
     + '</div></div>';
-  } else {
+  } else if(NOTIFICACIONES_ENABLED) {
     h += '<div class="acc sec' + (accIsOpen("notificaciones", false) ? " open" : "") + '">' + accHead("notificaciones", false, '<span class="acc-titles"><span class="acc-title">Notificaciones a tus clientes</span><span class="acc-sub">Incluido en Premium $249/mes</span></span>')
       + '<div class="acc-body"><div class="card">'
       + '<p class="biz-name">Notificaciones a tus clientes — incluido en Premium $249/mes</p>'
@@ -3040,7 +3061,7 @@ async function renderWalletView(email){
   stack.innerHTML = '<div class="wallet-stack">' + items.map(function(it, i){ return walletCardHTML(it.b, it.c, i); }).join("") + '</div>';
   /* Notificaciones solo para negocios Premium: si ninguna tarjeta de
      la wallet es Premium, ni botón ni registro de token. */
-  var pushCards = items.filter(function(it){ return esPremium(it.b); })
+  var pushCards = !NOTIFICACIONES_ENABLED ? [] : items.filter(function(it){ return esPremium(it.b); })
     .map(function(it){ return {slug: it.b.slug, codigo: it.c.codigo, email: it.c.email || email, premium: true}; });
   var pushBox = document.getElementById("pushWalletBox");
   if(pushBox && pushCards.length){ pushBox.innerHTML = pushButtonHTML(); bindPushButton(pushCards); }
@@ -3217,7 +3238,7 @@ async function renderCard(slug, cod){
     + (alerts ? '<div class="card"><p class="biz-name">Tu progreso</p>'
       + '<p class="note" style="margin-top:10px">'+pct+'% del camino · '+c.visitas+' visitas en total · última visita hace '+c.dias+' días.</p>'
       + alerts + '</div>' : '')
-    + (myRole === "public" && esPremium(b) ? pushButtonHTML() : '')
+    + (NOTIFICACIONES_ENABLED && myRole === "public" && esPremium(b) ? pushButtonHTML() : '')
     + '<div class="card acc' + (accIsOpen("opts:" + c.codigo, false) ? " open" : "") + '" style="margin-top:12px">' + accHead("opts:" + c.codigo, false, '<span class="acc-titles"><span class="acc-title">Opciones de mi tarjeta</span><span class="acc-sub">QR, enlace y más</span></span>')
     + '<div class="acc-body"><div class="btn-row"><button class="btn brass" data-dlqr="qrCard" data-name="Tarjeta-'+c.codigo+'.png">Descargar QR de mi tarjeta</button><button class="btn" data-copy="'+esc(qrTextCard(c))+'">Copiar mi enlace + código</button><a class="btn" href="#/tarjeta">Volver a tarjetas</a><button class="btn" data-forget="1">No es mi tarjeta</button></div>'
     + '<p class="note" style="margin-top:12px">Muestra el QR para sellar en caja: lo escanean con su cámara y tu sello se suma al momento.</p></div></div>'
@@ -3230,7 +3251,7 @@ async function renderCard(slug, cod){
     + '</p></div></div></div></div>';
   document.getElementById("app").innerHTML=h;
   bindAccToggles();
-  if(myRole === "public" && esPremium(b)){
+  if(NOTIFICACIONES_ENABLED && myRole === "public" && esPremium(b)){
     var pushCard = [{slug: slug, codigo: cod, email: c.email || "", premium: true}];
     bindPushButton(pushCard);
     refreshPushToken(pushCard);
