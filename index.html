@@ -1199,7 +1199,7 @@ async function syncClaimCodes(shops){
   } catch(e){ /* reglas aún sin publicar: el panel sigue funcionando */ return; }
   for(var i=0;i<shops.length;i++){
     var b = shops[i];
-    if(b.estado === "activo" || b.barberUid || !b.acceso) continue;
+    if(b.barberUid || !b.acceso) continue;
     try {
       var ref = doc(db, "reclamos", b.acceso);
       var cur = await getDoc(ref);
