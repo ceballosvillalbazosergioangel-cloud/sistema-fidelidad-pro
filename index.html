@@ -377,16 +377,14 @@ const FIREBASE_CONFIGURED = firebaseConfig.apiKey !== "TU_API_KEY"
    true y publicar las reglas de Storage (storage.rules). */
 var STORAGE_ENABLED = false;
 
-/* ---------- Funciones en pausa (decisión de Sergio, 2026-12-12) ----------
-   La notificación de prueba no llegó a su teléfono, así que
-   notificaciones push y foto de fondo quedan DESACTIVADAS y no
-   visibles en portal, tarjeta ni wallet. El código, las reglas,
-   los tokens y la cola quedan dormidos, sin borrarse.
-   PARA REACTIVAR (cuando se encienda Blaze + servidor de envío):
-   poner NOTIFICACIONES_ENABLED = true y FOTO_FONDO_ENABLED = true
-   (y STORAGE_ENABLED = true para la subida de la foto). */
-var NOTIFICACIONES_ENABLED = false;
-var FOTO_FONDO_ENABLED = false;
+/* ---------- Notificaciones + foto Premium (reactivado 2026-12-12) ----------
+   La notificación de prueba SÍ llegó al teléfono de Sergio (con
+   retraso), así que notificaciones push y foto de fondo vuelven a
+   ser visibles como beneficio Premium. La subida de la foto sigue
+   tras STORAGE_ENABLED (sin Blaze/Storage, Premium ve
+   "en preparación"). Para pausar de nuevo: poner ambas en false. */
+var NOTIFICACIONES_ENABLED = true;
+var FOTO_FONDO_ENABLED = true;
 
 /* ---------- Notificaciones push (FCM) ----------
    FASE 1: el cliente puede activar notificaciones en su tarjeta/wallet
@@ -419,11 +417,14 @@ function planInfo(plan){ return PLANS[plan] || {name: (plan || "Sin plan"), pric
    Premium ($249) y en Personalizado (el dueño decide el precio, así
    que también los incluye). Prueba, Normal y planes viejos NO. */
 function esPremium(b){ return !!b && (b.plan === "premium" || b.plan === "personalizado"); }
-/* Plan que VE el negocio en su portal: por ahora solo Prueba gratis
-   o Normal $199 (Premium/Personalizado son herramienta interna del
-   panel del dueño y no se muestran a negocios ni al público). */
+/* Plan que VE el negocio en su portal: Prueba gratis, Normal $199
+   o Premium $249 según su plan real. El registro público sigue
+   ofreciendo solo Prueba/Normal (Premium lo asigna el dueño o se
+   contrata desde el portal). */
 function planVisibleInfo(b){
   if(b && b.plan === "prueba") return PLANS.prueba;
+  if(b && b.plan === "premium") return PLANS.premium;
+  if(b && b.plan === "personalizado") return {name:"Personalizado", price: precioMensual(b)};
   return PLANS.normal;
 }
 /* Lo que realmente paga el negocio al mes. Si ya tiene precioMensual
@@ -443,7 +444,11 @@ function trialDiasOf(b){ return (b && typeof b.trialDias === "number" && b.trial
    espejan en meta/publico al guardar, porque el negocio no puede leer
    meta/app y su portal necesita saber si el servicio está pausado. */
 var LINK_PAGO_DEFAULT = "https://mpago.la/2vUyr4m";
+var LINK_PAGO_PREMIUM_DEFAULT = "https://mpago.la/1RYMZTi";
 function linkPagoOf(meta){ var l = meta && typeof meta.linkPago === "string" ? meta.linkPago.trim() : ""; return l.indexOf("https://") === 0 ? l : LINK_PAGO_DEFAULT; }
+/* Link de suscripción Premium $249 (Mercado Pago). Sin link válido
+   devuelve "" y la interfaz cae a WhatsApp con Sergio. */
+function linkPagoPremiumOf(meta){ var l = meta && typeof meta.linkPagoPremium === "string" ? meta.linkPagoPremium.trim() : ""; return l.indexOf("https://") === 0 ? l : LINK_PAGO_PREMIUM_DEFAULT; }
 function diasGraciaOf(meta){ return (meta && typeof meta.diasGracia === "number" && meta.diasGracia >= 0 && meta.diasGracia <= 30) ? meta.diasGracia : 3; }
 function trialEndDate(b){
   if(!b || !b.trialEndsAt) return null;
@@ -467,13 +472,30 @@ function trialInfo(b, meta){
     pausado: msLeft <= 0 && !!(meta && meta.pausaAuto === true) && Date.now() > end.getTime() + gracia * 86400000
   };
 }
-/* Banner de cobro en el portal del negocio en prueba. Solo $199/mes. */
-function cobroBannerHTML(b, meta){
-  var t = trialInfo(b, meta); if(!t) return "";
-  var waAlt = waCobroLink("5580774109", "Hola, soy de " + (b.nombre || "mi negocio") + " y quiero activar mi plan NEXO de $199/mes pagando en efectivo o transferencia.");
-  var btn = '<div class="btn-row" style="margin-top:10px"><a class="btn primary small" href="' + esc(linkPagoOf(meta)) + '" target="_blank" rel="noopener">Domiciliar mi pago $199/mes</a>'
+/* Botones de cobro: domiciliar en Mercado Pago (si hay link) o
+   pagar en efectivo/transferencia por WhatsApp con Sergio. */
+function cobroBtnsHTML(b, monto, link){
+  var waAlt = waCobroLink("5580774109", "Hola, soy de " + (b.nombre || "mi negocio") + " y quiero pagar mi plan NEXO de $" + monto + "/mes en efectivo o transferencia.");
+  var waPrim = waCobroLink("5580774109", "Hola, soy de " + (b.nombre || "mi negocio") + " y quiero activar mi plan NEXO de $" + monto + "/mes.");
+  var primary = link
+    ? '<a class="btn primary small" href="' + esc(link) + '" target="_blank" rel="noopener">Domiciliar mi pago $' + monto + '/mes</a>'
+    : (waPrim ? '<a class="btn primary small" href="' + esc(waPrim) + '" target="_blank" rel="noopener">Quiero pagar $' + monto + '/mes</a>' : '');
+  return '<div class="btn-row" style="margin-top:10px">' + primary
     + (waAlt ? '<a class="btn small" href="' + esc(waAlt) + '" target="_blank" rel="noopener">Pagar en efectivo o transferencia</a>' : '')
     + '</div><p class="note" style="margin-top:8px">El pago domiciliado se hace con tarjeta en Mercado Pago (puedes crear tu cuenta gratis ahí mismo). ¿No tienes Mercado Pago? Paga en efectivo o transferencia por WhatsApp.</p>';
+}
+/* Banner de cobro en el portal: prueba por vencer/vencida ($199) y
+   Premium con servicio suspendido o día de pago cercano ($249). */
+function cobroBannerHTML(b, meta){
+  if(b && b.plan === "premium"){
+    var btnP = cobroBtnsHTML(b, 249, linkPagoPremiumOf(meta));
+    if(b.estado !== "activo") return '<div class="alert red" style="margin-top:14px"><b>Tu servicio Premium está ' + esc(b.estado || "suspendido") + ':</b> regulariza tu pago de $249/mes para reactivarlo.' + btnP + '</div>';
+    var p = proximoDiaPago(b);
+    if(p && p.dias <= 5) return '<div class="alert gold" style="margin-top:14px"><b>Tu pago Premium de $249 vence ' + (p.dias === 0 ? "hoy" : "en " + p.dias + " día" + (p.dias === 1 ? "" : "s")) + '</b> (' + esc(fmtDate(p.fecha)) + '). Si ya domiciliaste, se cobra solo.' + btnP + '</div>';
+    return "";
+  }
+  var t = trialInfo(b, meta); if(!t) return "";
+  var btn = cobroBtnsHTML(b, 199, linkPagoOf(meta));
   if(t.pausado) return '<div class="alert red" style="margin-top:14px"><b>Servicio pausado:</b> activa tu plan para seguir sellando.' + btn + '</div>';
   if(t.vencida){
     var extra = (meta && meta.pausaAuto === true) ? ' Tu servicio se pausará si no activas tu plan.' : '';
@@ -1080,8 +1102,8 @@ async function getOwnerDefaults(){
     var s = await getDoc(doc(db, "meta", "app"));
     var d = s.exists() ? s.data() : {};
     var t = (typeof d.trialDiasDefault === "number" && d.trialDiasDefault >= 1 && d.trialDiasDefault <= 90) ? d.trialDiasDefault : 14;
-    return {trialDiasDefault: t, diasGracia: diasGraciaOf(d), pausaAuto: d.pausaAuto === true};
-  } catch(e){ return {trialDiasDefault: 14, diasGracia: 3, pausaAuto: false}; }
+    return {trialDiasDefault: t, diasGracia: diasGraciaOf(d), pausaAuto: d.pausaAuto === true, linkPagoPremium: linkPagoPremiumOf(d)};
+  } catch(e){ return {trialDiasDefault: 14, diasGracia: 3, pausaAuto: false, linkPagoPremium: ""}; }
 }
 /* Datos públicos de cobro (meta/publico): link de pago de Mercado Pago y
    espejo de días de gracia / pausa automática para el portal del negocio.
@@ -1090,8 +1112,8 @@ async function getPublicMeta(){
   try {
     var s = await getDoc(doc(db, "meta", "publico"));
     var d = s.exists() ? s.data() : {};
-    return {linkPago: linkPagoOf(d), diasGracia: diasGraciaOf(d), pausaAuto: d.pausaAuto === true};
-  } catch(e){ return {linkPago: LINK_PAGO_DEFAULT, diasGracia: 3, pausaAuto: false}; }
+    return {linkPago: linkPagoOf(d), linkPagoPremium: linkPagoPremiumOf(d), diasGracia: diasGraciaOf(d), pausaAuto: d.pausaAuto === true};
+  } catch(e){ return {linkPago: LINK_PAGO_DEFAULT, linkPagoPremium: "", diasGracia: 3, pausaAuto: false}; }
 }
 
 /* ============================================================
@@ -1380,7 +1402,7 @@ async function syncClaimCodes(shops){
 /* ---------- Estado compartido de la vista actual ---------- */
 var SHOPS = [], ALLCLIENTS = [], SHOP = null, CLIENTS = [], SOLICITUDES = [];
 var OWNER_DEFAULTS = {trialDiasDefault: 14, diasGracia: 3, pausaAuto: false};
-var PUBLIC_META = {linkPago: LINK_PAGO_DEFAULT, diasGracia: 3, pausaAuto: false};
+var PUBLIC_META = {linkPago: LINK_PAGO_DEFAULT, linkPagoPremium: "", diasGracia: 3, pausaAuto: false};
 /* true cuando el portal abierto está pausado por prueba vencida + gracia
    (solo deshabilita botones en la interfaz; no toca datos). */
 var PORTAL_PAUSADO = false;
@@ -1876,7 +1898,8 @@ async function renderAdmin(){
   h += '<div class="acc sec' + (accIsOpen("ajustes", false) ? " open" : "") + '">' + accHead("ajustes", false, '<span class="acc-titles"><span class="acc-title">Ajustes del dueño</span><span class="acc-sub">Valores que se usan al crear o aprobar negocios</span></span>')
     + '<div class="acc-body"><form class="card" id="formOwnerDefaults"><div class="form-grid c2">'
     + '<label class="f">Días de prueba gratis por defecto<input name="trialDiasDefault" type="number" min="1" max="90" value="' + OWNER_DEFAULTS.trialDiasDefault + '"><span>Cuando apruebas una solicitud de prueba, su prueba dura estos días.</span></label>'
-    + '<label class="f">Link de pago (Mercado Pago)<input name="linkPago" type="url" value="' + esc(PUBLIC_META.linkPago) + '" placeholder="https://mpago.la/..."><span>El botón "Activar mi plan $199/mes" del portal del negocio abre este link.</span></label>'
+    + '<label class="f">Link de pago Normal $199 (Mercado Pago)<input name="linkPago" type="url" value="' + esc(PUBLIC_META.linkPago) + '" placeholder="https://mpago.la/..."><span>El botón de domiciliar $199/mes del portal abre este link.</span></label>'
+    + '<label class="f">Link de pago Premium $249 (Mercado Pago)<input name="linkPagoPremium" type="url" value="' + esc(PUBLIC_META.linkPagoPremium || "") + '" placeholder="https://mpago.la/..."><span>El botón "Quiero Premium $249/mes" abre este link. Vacío = cae a WhatsApp.</span></label>'
     + '<label class="f">Días de gracia tras vencer la prueba<input name="diasGracia" type="number" min="0" max="30" value="' + OWNER_DEFAULTS.diasGracia + '"><span>Colchón después de que vence la prueba, antes de pausar el servicio.</span></label>'
     + '</div><label class="checkrow"><input type="checkbox" name="pausaAuto"' + (OWNER_DEFAULTS.pausaAuto ? ' checked' : '') + '> Pausar servicio automáticamente al vencer la prueba + gracia <span class="note">(deja de sellar hasta que pague; las tarjetas se siguen viendo)</span></label>'
     + '<div class="btn-row"><button class="btn primary small" type="submit">Guardar ajustes</button></div></form></div></div>';
@@ -2084,13 +2107,16 @@ function bindAdmin(){
     var link=(d.get("linkPago")||"").toString().trim();
     if(link && link.indexOf("https://") !== 0){ toast("El link de pago debe empezar con https://"); return; }
     if(!link) link = LINK_PAGO_DEFAULT;
+    var linkPremium=(d.get("linkPagoPremium")||"").toString().trim();
+    if(linkPremium && linkPremium.indexOf("https://") !== 0){ toast("El link Premium debe empezar con https://"); return; }
     try {
-      await setDoc(doc(db, "meta", "app"), {trialDiasDefault: t, diasGracia: gracia, pausaAuto: pausa}, {merge: true});
-      await setDoc(doc(db, "meta", "publico"), {linkPago: link, diasGracia: gracia, pausaAuto: pausa}, {merge: true});
+      await setDoc(doc(db, "meta", "app"), {trialDiasDefault: t, diasGracia: gracia, pausaAuto: pausa, linkPagoPremium: linkPremium}, {merge: true});
+      await setDoc(doc(db, "meta", "publico"), {linkPago: link, linkPagoPremium: linkPremium, diasGracia: gracia, pausaAuto: pausa}, {merge: true});
       OWNER_DEFAULTS.trialDiasDefault = t;
       OWNER_DEFAULTS.diasGracia = gracia;
       OWNER_DEFAULTS.pausaAuto = pausa;
-      PUBLIC_META = {linkPago: link, diasGracia: gracia, pausaAuto: pausa};
+      OWNER_DEFAULTS.linkPagoPremium = linkPremium;
+      PUBLIC_META = {linkPago: link, linkPagoPremium: linkPremium, diasGracia: gracia, pausaAuto: pausa};
       toast("Ajustes del dueño guardados");
     } catch(err){ toast(errMsg(err)); }
   });
@@ -2622,6 +2648,13 @@ async function renderPortal(slug){
         ? 'El mensaje queda <b>en cola</b> y se envía al conectar el servidor de envío de NEXO.'
         : 'Esta función está <b>en preparación</b>: tu mensaje queda guardado <b>en cola</b> y se enviará cuando NEXO conecte el servidor de envío. Todavía no llega a los teléfonos.')
     + '</p>'
+    + '<p class="note" style="margin-top:10px"><b>Plantillas de un toque:</b></p>'
+    + '<div class="btn-row" style="margin-top:6px">'
+    + '<button class="btn small" type="button" data-notif-template="casi_premio">Te falta 1 sello</button>'
+    + '<button class="btn small" type="button" data-notif-template="premio_listo">Tu premio está listo</button>'
+    + '<button class="btn small" type="button" data-notif-template="inactivos">Te extrañamos</button>'
+    + '<button class="btn small" type="button" data-notif-template="todos">Promo de hoy</button>'
+    + '</div>'
     + '<label class="f" style="margin-top:10px">Título<input required name="titulo" maxlength="80" placeholder="Ej. Te falta 1 sello"></label>'
     + '<label class="f">Mensaje<textarea required name="mensaje" maxlength="240" rows="3" placeholder="Ej. Ven esta semana y completa tu tarjeta para tu premio."></textarea></label>'
     + '<label class="f">Enviar a<select name="audiencia">'
@@ -2630,6 +2663,7 @@ async function renderPortal(slug){
     + '<option value="premio_listo">Con premio listo por canjear (' + audCounts.premio_listo + ')</option>'
     + '<option value="inactivos">Inactivos, +28 días sin venir (' + audCounts.inactivos + ')</option>'
     + '</select></label>'
+    + '<p class="note">Puedes usar <b>{nombre}</b> y <b>{premio}</b>: al enviar, cada cliente recibe su nombre y tu premio.</p>'
     + '<div class="btn-row"><button class="btn primary" type="submit">Dejar en cola</button></div>'
     + '<p class="note" id="notifStatus"></p></form>'
     + '<div class="card" style="margin-top:12px"><div class="sec-head" style="margin:0"><h3 style="font-size:1rem">Mensajes en cola</h3></div><div id="notifQueue"><div class="empty">Cargando…</div></div></div>'
@@ -2639,6 +2673,7 @@ async function renderPortal(slug){
       + '<div class="acc-body"><div class="card">'
       + '<p class="biz-name">Notificaciones a tus clientes — incluido en Premium $249/mes</p>'
       + '<p class="note" style="margin-top:8px">Manda avisos push al teléfono de tus clientes para que vuelvan: cuando les falta un sello para su premio, cuando tienen un premio listo por canjear, a los que llevan semanas sin venir o una promo para todos. Tu plan actual no lo incluye; con Premium también tienes foto de fondo en tu tarjeta y exclusividad en tu zona.</p>'
+      + premiumBtnsHTML(b)
       + '</div></div></div>';
   }
 
@@ -2770,6 +2805,29 @@ function bindSvc(b){
    los pendientes, filtrará la audiencia y mandará el push vía FCM.
    Sin servidor conectado, nada se envía: la UI lo dice tal cual. */
 var AUDIENCIA_LABEL = {todos:"Todos", casi_premio:"A 1 sello del premio", premio_listo:"Premio listo", inactivos:"Inactivos +28 días"};
+/* Plantillas rápidas del portal Premium: rellenan título, mensaje y
+   audiencia de un toque. {nombre} y {premio} los sustituye el
+   servidor de envío por cliente (ver NOTIFICACIONES.md). */
+var NOTIF_TEMPLATES = {
+  casi_premio: {titulo:"Te falta 1 sello, {nombre}", mensaje:"Completa tu tarjeta y gana {premio}. ¡Te esperamos!", audiencia:"casi_premio"},
+  premio_listo: {titulo:"Tu premio está listo, {nombre}", mensaje:"Ya puedes canjear {premio} en tu próxima visita.", audiencia:"premio_listo"},
+  inactivos: {titulo:"Te extrañamos, {nombre}", mensaje:"Hace rato que no vienes. Vuelve y sigue sumando sellos para {premio}.", audiencia:"inactivos"},
+  todos: {titulo:"Promo de hoy", mensaje:"Hoy es buen día para venir, {nombre}: suma tu sello rumbo a {premio}.", audiencia:"todos"}
+};
+/* Botones para contratar Premium desde el portal: domiciliar $249
+   en Mercado Pago si el dueño ya pegó el link; si no, WhatsApp.
+   Siempre con alternativa en efectivo/transferencia. */
+function premiumBtnsHTML(b){
+  var link = linkPagoPremiumOf(PUBLIC_META);
+  var waQuiero = waCobroLink("5580774109", "Hola, soy de " + (b.nombre || "mi negocio") + " y quiero el plan Premium de NEXO de $249/mes.");
+  var waAlt = waCobroLink("5580774109", "Hola, soy de " + (b.nombre || "mi negocio") + " y quiero el plan Premium de NEXO de $249/mes pagando en efectivo o transferencia.");
+  var primary = link
+    ? '<a class="btn primary small" href="' + esc(link) + '" target="_blank" rel="noopener">Quiero Premium $249/mes</a>'
+    : (waQuiero ? '<a class="btn primary small" href="' + esc(waQuiero) + '" target="_blank" rel="noopener">Quiero Premium $249/mes</a>' : '');
+  return '<div class="btn-row" style="margin-top:10px">' + primary
+    + (waAlt ? '<a class="btn small" href="' + esc(waAlt) + '" target="_blank" rel="noopener">Pagar en efectivo o transferencia</a>' : '')
+    + '</div>';
+}
 var NOTIF_ESTADO_LABEL = {pendiente:"En cola", enviado:"Enviado", error:"Error al enviar"};
 async function loadNotifQueue(b){
   var box = document.getElementById("notifQueue");
@@ -2791,6 +2849,16 @@ function bindNotificaciones(b){
   var f = document.getElementById("formNotif");
   if(!f) return;
   loadNotifQueue(b);
+  f.querySelectorAll("[data-notif-template]").forEach(function(btn){
+    btn.addEventListener("click", function(){
+      var t = NOTIF_TEMPLATES[btn.getAttribute("data-notif-template")];
+      if(!t) return;
+      f.querySelector('[name="titulo"]').value = t.titulo;
+      f.querySelector('[name="mensaje"]').value = t.mensaje;
+      f.querySelector('[name="audiencia"]').value = t.audiencia;
+      f.querySelector('[name="titulo"]').focus();
+    });
+  });
   f.addEventListener("submit", async function(e){
     e.preventDefault();
     var d = new FormData(f);
@@ -2802,6 +2870,9 @@ function bindNotificaciones(b){
     try {
       await addDoc(collection(db, "barbershops", b.slug, "notificaciones"), {
         slug: b.slug, titulo: titulo, mensaje: mensaje, audiencia: audiencia,
+        /* Destino al tocar la notificación: el servidor sustituye
+           {codigo} por la tarjeta de cada cliente. */
+        url: "/#/tarjeta/" + b.slug + "/{codigo}",
         estado: "pendiente", creadoPor: currentUser ? currentUser.uid : "",
         createdAt: serverTimestamp()
       });

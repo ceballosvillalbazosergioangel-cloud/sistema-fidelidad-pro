@@ -9,8 +9,11 @@
      clic. La app pasa ESTE registro a getToken(), así que NO se
      necesita un firebase-messaging-sw.js aparte. El servidor debe
      mandar mensajes SOLO con data {title, body, url} (sin bloque
-     notification) para que no se duplique el aviso. */
-var CACHE = "nexo-v4";
+     notification) para que no se duplique el aviso. Opcionales en
+     data: image (URL https de la promo) y actions (JSON con hasta
+     2 botones [{action, title}]; la acción "cerrar" solo cierra,
+     cualquier otra abre url). */
+var CACHE = "nexo-v5";
 var STATIC_ASSETS = ["/icon-192.png", "/icon-512.png", "/manifest.json"];
 
 self.addEventListener("install", function (event) {
@@ -67,11 +70,28 @@ self.addEventListener("push", function (event) {
     tag: data.tag || (data.slug ? "nexo-" + data.slug : "nexo"),
     data: { url: data.url || "/" }
   };
+  /* Imagen de la promo (opcional): solo https o ruta del sitio. */
+  var image = data.image || (typeof payload !== "undefined" && payload && payload.notification && payload.notification.image) || "";
+  if (typeof image === "string" && (image.indexOf("https://") === 0 || image.indexOf("/") === 0)) {
+    options.image = image;
+  }
+  /* Botones de acción (opcionales): data.actions llega como JSON
+     string desde FCM (los valores data siempre son strings). */
+  try {
+    var acts = typeof data.actions === "string" ? JSON.parse(data.actions) : data.actions;
+    if (Array.isArray(acts)) {
+      options.actions = acts.slice(0, 2).filter(function (a) {
+        return a && typeof a.action === "string" && typeof a.title === "string";
+      }).map(function (a) { return { action: a.action.slice(0, 40), title: a.title.slice(0, 40) }; });
+      if (!options.actions.length) delete options.actions;
+    }
+  } catch (e) { /* actions inválidas: notificación normal */ }
   event.waitUntil(self.registration.showNotification(title, options));
 });
 
 self.addEventListener("notificationclick", function (event) {
   event.notification.close();
+  if (event.action === "cerrar") return; /* botón "Cerrar": solo cierra */
   var url = (event.notification.data && event.notification.data.url) || "/";
   event.waitUntil(
     clients.matchAll({ type: "window", includeUncontrolled: true }).then(function (list) {
