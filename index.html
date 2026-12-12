@@ -1414,7 +1414,7 @@ function renderReclamar(){
       if(!rec || !rec.exists() || rec.data().estado !== "pendiente" || !rec.data().slug){ errEl.textContent = generico; return; }
       var slug = rec.data().slug;
       var shop = await getShop(slug);
-      if(!shop || shop.estado !== "suspendido" || shop.barberUid){ errEl.textContent = generico; return; }
+      if(!shop || (shop.estado !== "suspendido" && shop.estado !== "activo") || shop.barberUid){ errEl.textContent = generico; return; }
       /* 2) La cuenta la crea el propio dueño desde su teléfono. */
       var user = currentUser;
       if(!user){
