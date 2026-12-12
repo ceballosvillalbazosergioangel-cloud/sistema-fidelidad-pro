@@ -5,7 +5,7 @@
      manifest), que no cambian.
    - Todo lo demás (Firestore, Auth, Storage, Google Fonts) pasa directo
      a la red sin tocarse. */
-var CACHE = "nexo-v2";
+var CACHE = "nexo-v3";
 var STATIC_ASSETS = ["/icon-192.png", "/icon-512.png", "/manifest.json"];
 
 self.addEventListener("install", function (event) {

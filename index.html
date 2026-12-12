@@ -139,6 +139,47 @@ input[type="color"]{padding:4px;height:2.75rem}
 .loyal .stamp{width:34px;height:34px;border-color:rgba(255,255,255,.45);color:rgba(255,255,255,.75);font-size:.85rem}
 .loyal .stamp.full{background:#fff;border-color:#fff}
 .loyal .foot{display:flex;justify-content:space-between;align-items:flex-end;gap:12px;margin-top:20px;position:relative;z-index:1}
+/* Tarjeta del cliente estilo banco: fondo oscuro, borde y acentos con el
+   color del negocio (--card-accent), logo NEXO chico y el nombre grande
+   es el del negocio. Sellos en cuadrícula de 5 por fila. */
+/* Horizontal forma tarjeta de banco (proporción 1.586:1 aprobada por
+   Sergio): todo escala con el ancho de la tarjeta (cqw) para que en
+   pantallas angostas se reduzcan tamaños sin romper la proporción.
+   Con regla >10 sellos la tarjeta crece a lo alto (.tall). */
+.loyal.bank{container-type:inline-size;aspect-ratio:1.586/1;width:100%;max-width:560px;border:1.5px solid var(--card-accent,#0b6bff);border-radius:5.5cqw;padding:3.2% 4.2%;box-shadow:0 22px 48px rgba(0,0,0,.45),0 0 0 1px rgba(255,255,255,.04) inset;display:flex;flex-direction:column}
+.loyal.bank.tall{aspect-ratio:auto}
+.loyal.bank::after{display:none}
+.loyal.bank .bank-head{display:flex;align-items:center;gap:2.6cqw;position:relative;z-index:1;border-bottom:1px solid color-mix(in srgb,var(--card-ink,#fff) 22%,transparent);padding-bottom:1.8cqw}
+.loyal.bank .bank-head svg{width:8.2cqw;height:auto}
+.loyal.bank .bank-biz{min-width:0}
+.loyal.bank .biz{font-size:4cqw!important;line-height:1.08;overflow-wrap:anywhere}
+.loyal.bank .bank-type{opacity:.72;font-size:2.2cqw;margin-top:.5cqw;letter-spacing:.08em;text-transform:uppercase}
+.loyal.bank .bank-client{margin-top:1.7cqw;position:relative;z-index:1;display:flex;align-items:baseline;gap:2.5cqw;flex-wrap:wrap}
+.loyal.bank .bank-lab{display:block;font-size:2cqw;font-weight:800;letter-spacing:.14em;text-transform:uppercase;opacity:.65}
+.loyal.bank .bank-client .bank-lab{width:100%}
+.loyal.bank .bank-name{font-size:3.9cqw;font-weight:900;line-height:1.1;overflow-wrap:anywhere}
+.loyal.bank .bank-meta{opacity:.75;font-size:2.4cqw}
+.loyal.bank .bstamps{display:grid;grid-template-columns:repeat(5,1fr);gap:1.9cqw;margin-top:2cqw;width:57%;position:relative;z-index:1}
+.loyal.bank .bstamp{aspect-ratio:1;border-radius:50%;border:.45cqw solid color-mix(in srgb,var(--card-ink,#fff) 38%,transparent);display:flex;flex-direction:column;align-items:center;justify-content:center;color:color-mix(in srgb,var(--card-ink,#fff) 72%,transparent)}
+.loyal.bank .bstamp.full{color:#fff;box-shadow:0 1.4cqw 3.5cqw rgba(0,0,0,.35)}
+.loyal.bank .bstamp-ico{font-size:3cqw;line-height:1.05}
+.loyal.bank .bstamp small{font-size:1.8cqw;font-weight:700;line-height:1.05;opacity:.92}
+.loyal.bank .bstamp-num{font-size:2.9cqw;font-weight:600}
+.loyal.bank.style-moderno .bstamp{border-radius:28%}
+.loyal.bank .bank-progress{margin-top:auto;padding-top:1.6cqw;width:57%;position:relative;z-index:1}
+.loyal.bank .bank-prog-lab{font-size:2.3cqw;font-weight:800;letter-spacing:.08em;text-transform:uppercase}
+.loyal.bank .bank-bar{height:1.5cqw;border-radius:99px;background:color-mix(in srgb,var(--card-ink,#fff) 16%,transparent);overflow:hidden;margin-top:1.1cqw}
+.loyal.bank .bank-bar i{display:block;height:100%;border-radius:99px;background:linear-gradient(90deg,var(--card-accent,#0b6bff),color-mix(in srgb,var(--card-accent,#0b6bff) 55%,#fff))}
+.loyal.bank .bank-prog-note{opacity:.78;font-size:.78em;font-weight:600}
+.loyal.bank .bank-bottom{display:flex;justify-content:space-between;align-items:flex-end;gap:3cqw;margin-top:1.8cqw;position:relative;z-index:1}
+.loyal.bank .bank-reward{min-width:0;max-width:62%}
+.loyal.bank .bank-prize{font-size:3.1cqw;font-weight:900;line-height:1.2;overflow-wrap:anywhere}
+.loyal.bank .bank-foot{opacity:.62;font-size:1.9cqw;margin-top:.8cqw;line-height:1.4}
+.loyal.bank .bank-qr{position:absolute;right:0;bottom:0;text-align:center}
+.loyal.bank .bank-qr-lab{display:block;font-size:1.8cqw;font-weight:800;letter-spacing:.1em;text-transform:uppercase;opacity:.7;line-height:1.45;margin-bottom:1.2cqw}
+.loyal.bank .bank-qrbox{width:16.5cqw;border-radius:2.6cqw;padding:1.4cqw}
+.loyal.bank .bank-qr-fake{display:grid;place-items:center;aspect-ratio:1}
+.loyal.bank .bank-qr-fake svg{width:70%;height:auto}
 .qrbox{background:#fff;border-radius:12px;padding:10px;display:inline-block;line-height:0}
 .qrbox img,.qrbox canvas{width:100%!important;height:auto!important}
 .qr-fallback{line-height:1.4;color:#17150f;font-family:"JetBrains Mono",monospace;font-size:.72rem;padding:8px;word-break:break-all;max-width:180px}
@@ -222,7 +263,7 @@ if (location.hostname === "ceballosvillalbazosergioangel-cloud.github.io") {
 <body>
 <header class="topbar">
   <div class="topbar-in">
-    <a class="brand" href="#/" aria-label="NEXO — inicio"><span class="nexo-mark" style="width:38px;height:38px" aria-hidden="true"><svg viewBox="0 0 64 64" width="72%" height="72%"><path fill="#fff" d="M12 52V24Q12 12 24 12l16 22V12h12v28q0 12-12 12L24 30v22z"/><path stroke="#0a0a0a" stroke-width="3.4" d="M20 44L44 20"/></svg></span>NEXO</a>
+    <a class="brand" href="#/" aria-label="NEXO — inicio"><span class="nexo-mark" style="width:38px;height:38px" aria-hidden="true"><svg viewBox="0 0 96 72" width="80%" height="60%"><path fill="#fff" d="M10 64V32C10 18 20 8 34 8L60 40V8h26v36c0 12-9 20-20 20L38 38v26z"/><path stroke="#0a0a0a" stroke-width="3.5" d="M22 54L70 20"/></svg></span>NEXO</a>
     <nav class="modules" id="modNav" aria-label="Módulos de NEXO" style="display:none">
       <a href="#/admin" data-mod="admin"><span class="n">01</span> Panel del dueño</a>
       <a href="#/portal" data-mod="portal"><span class="n">02</span> Portal del negocio</a>
@@ -731,6 +772,76 @@ function cardStyleAttr(design, b){
   return style;
 }
 
+/* ---------- Tarjeta del cliente estilo banco (mockup de Sergio) ----------
+   Mismo acomodo que una tarjeta bancaria: fondo oscuro, borde y acentos
+   con el color del negocio, logo N de NEXO chico y el nombre grande es
+   el DEL NEGOCIO (no quitarle protagonismo). Los iconos de sello por
+   tipo de negocio y la personalización (color, diseño, fuente, imagen)
+   se conservan tal cual. Solo estilo/acomodo: la lógica no cambia. */
+function nexoMarkPlain(size, color){
+  return '<svg viewBox="0 0 96 72" width="' + Math.round(size * 4 / 3) + '" height="' + size + '" aria-hidden="true" style="flex:none">'
+    + '<path fill="' + (color || "#fff") + '" d="M10 64V32C10 18 20 8 34 8L60 40V8h26v36c0 12-9 20-20 20L38 38v26z"/>'
+    + '<path stroke="rgba(10,13,19,.92)" stroke-width="3.5" d="M22 54L70 20"/></svg>';
+}
+function bankCardStyleAttr(design, b){
+  var accent = design.primaryColor || b.color || "#0b6bff";
+  var style = "color:" + design.textColor + ";font-family:" + cardFontStack(b)
+    + ";--card-accent:" + accent + ";--card-ink:" + design.textColor + ";";
+  if(b && b.cardBgUrl){
+    style += "background:linear-gradient(rgba(8,10,14,.78),rgba(8,10,14,.86)),url('" + esc(b.cardBgUrl) + "') center/cover;";
+  } else {
+    var base = design.backgroundColor || accent;
+    style += "background:radial-gradient(120% 90% at 100% 110%,color-mix(in srgb," + accent + " 38%,transparent),transparent 55%),"
+      + "linear-gradient(150deg,color-mix(in srgb," + base + " 42%,#0a0d13),#0a0d13 72%);";
+  }
+  return style;
+}
+function bankStampsHTML(c, b, design){
+  var accent = (design && design.primaryColor) || b.color;
+  var h = '<div class="bstamps" aria-label="' + c.sellos + ' de ' + b.regla + ' sellos">';
+  for(var i = 1; i <= b.regla; i++){
+    if(i <= c.sellos){
+      h += '<span class="bstamp full" style="background:' + accent + ';border-color:' + accent + '">'
+        + '<span class="bstamp-ico">' + tipoNegocioOf(b).icono + '</span><small>' + i + '</small></span>';
+    } else {
+      h += '<span class="bstamp"><span class="bstamp-num">' + i + '</span></span>';
+    }
+  }
+  return h + "</div>";
+}
+/* qrId: id del QR real de sellado; null = vista previa del portal
+   (recuadro de ejemplo, sin QR funcional). */
+function bankCardHTML(c, b, design, qrId){
+  var regla = b.regla || 10;
+  var sellos = Math.min(c.sellos || 0, regla);
+  var pct = Math.min(100, Math.round(sellos / regla * 100));
+  var faltan = regla - sellos;
+  var progreso = faltan <= 0
+    ? "¡Premio listo! Pídelo en tu próxima visita."
+    : (faltan === 1 ? "Te falta 1 sello para tu premio" : "Te faltan " + faltan + " sellos para tu premio");
+  var meta = [esc(c.codigo || "")];
+  if(c.visitas != null) meta.push(c.visitas + (c.visitas === 1 ? " visita" : " visitas"));
+  if(c.tel) meta.push(esc(c.tel));
+  var qr = qrId
+    ? '<div class="qrbox bank-qrbox" id="' + qrId + '"></div>'
+    : '<div class="qrbox bank-qrbox bank-qr-fake" aria-hidden="true">' + nexoMarkPlain(44, "#0a0a0a") + '</div>';
+  return '<div class="loyal bank' + (regla > 10 ? " tall" : "") + ' style-' + design.style + '" style="' + bankCardStyleAttr(design, b) + '">'
+    + '<div class="bank-head">' + nexoMarkPlain(34)
+    + '<div class="bank-biz"><div class="biz"' + bizTitleStyle(b) + '>' + esc(b.nombre) + '</div>'
+    + '<div class="bank-type">' + 'Tarjeta de fidelidad · ' + esc(tipoLabel(b)) + '</div></div></div>'
+    + '<div class="bank-client"><span class="bank-lab">Cliente</span>'
+    + '<div class="bank-name">' + esc(c.nombre) + '</div>'
+    + '<div class="bank-meta">' + meta.filter(Boolean).join(" · ") + '</div></div>'
+    + bankStampsHTML(c, b, design)
+    + '<div class="bank-progress"><div class="bank-prog-lab">Progreso: ' + sellos + ' / ' + regla + ' sellos</div>'
+    + '<div class="bank-bar"><i style="width:' + pct + '%"></i></div></div>'
+    + '<div class="bank-bottom"><div class="bank-reward">'
+    + '<div class="bank-prize">Recompensa: ' + esc(b.premio) + ' <span class="bank-prog-note">· ' + progreso + '</span></div>'
+    + '<div class="bank-foot">NEXO · Conectamos negocios. Creamos lealtad.</div></div>'
+    + '<div class="bank-qr"><span class="bank-qr-lab">Escanear para<br>sumar sello</span>' + qr + '</div></div>'
+    + '</div>';
+}
+
 /* ---------- Ajustes del dueño (valores por defecto) ----------
    Se guardan en meta/app (solo el dueño lo lee/escribe, según reglas).
    Por ahora solo: días de prueba gratis por defecto (default 14). */
@@ -1095,8 +1206,8 @@ function renderLogin(kind, slug){
    Cuadro negro redondeado con la N blanca, como el icono de la app. */
 function nexoMark(size){
   return '<span class="nexo-mark" style="width:' + size + 'px;height:' + size + 'px" aria-hidden="true">'
-    + '<svg viewBox="0 0 64 64" width="72%" height="72%"><path fill="#fff" d="M12 52V24Q12 12 24 12l16 22V12h12v28q0 12-12 12L24 30v22z"/>'
-    + '<path stroke="#0a0a0a" stroke-width="3.4" d="M20 44L44 20"/></svg></span>';
+    + '<svg viewBox="0 0 96 72" width="80%" height="60%"><path fill="#fff" d="M10 64V32C10 18 20 8 34 8L60 40V8h26v36c0 12-9 20-20 20L38 38v26z"/>'
+    + '<path stroke="#0a0a0a" stroke-width="3.5" d="M22 54L70 20"/></svg></span>';
 }
 
 function renderHome(){
@@ -2085,11 +2196,8 @@ function bindSvc(b){
 }
 /* ---------- Vista previa y guardado del diseño de tarjeta ---------- */
 function designPreviewHTML(b, design){
-  var sample = {nombre:"Cliente ejemplo", tel:"", codigo:"", sellos:6, visitas:8, dias:2, historial:[]};
-  var h = '<div class="loyal style-'+design.style+'" style="'+cardStyleAttr(design, b)+'">'
-    + '<div class="biz"'+bizTitleStyle(b)+'>'+esc(b.nombre)+'</div><div class="who">'+esc(sample.nombre)+'</div>'
-    + stampsHTML(sample, b, true, design)
-    + '<div class="foot"><div><div style="font-size:1.6rem;font-weight:900">6 / '+b.regla+'</div><div style="opacity:.85;font-size:.85rem">sellos · premio: '+esc(b.premio)+'</div></div></div></div>'
+  var sample = {nombre:"Cliente ejemplo", tel:"", codigo:"EJE-0001", sellos:Math.min(6, b.regla || 10), visitas:8, dias:2, historial:[]};
+  var h = bankCardHTML(sample, b, design, null)
     + '<p class="note" style="margin-top:10px">'+(design.showMenu ? 'El menú de servicios también se mostrará en la tarjeta del cliente.' : 'El menú no se muestra en la tarjeta del cliente.')+'</p>';
   return h;
 }
@@ -2482,15 +2590,13 @@ async function renderCard(slug, cod){
   /* Auto-reparación de la wallet: si esta tarjeta es vieja y aún no está
      en el índice por correo, se agrega ahora (sin bloquear el render). */
   if(c.email){ ensureWalletEntry(c.email, slug, cod); if(myRole === "public") saveMyEmail(normEmail(c.email)); }
-  var h='<div class="hero"><h2>Mi tarjeta</h2><p>'+esc(b.nombre)+' · '+esc(tipoLabel(b))+'</p></div><div class="grid cols2">'
-    + '<div class="loyal style-'+design.style+'" style="'+cardStyleAttr(design, b)+'"><div class="biz"'+bizTitleStyle(b)+'>'+esc(b.nombre)+'</div><div class="who">'+esc(c.nombre)+' · '+esc(c.tel)+'</div>'
-    + stampsHTML(c,b,true,design)
-    + '<div class="foot"><div><div style="font-size:1.6rem;font-weight:900">'+c.sellos+' / '+b.regla+'</div><div style="opacity:.85;font-size:.85rem">sellos · premio: '+esc(b.premio)+'</div></div>'
-    + '<div class="qrbox" id="qrCard" style="width:118px"></div></div></div>'
-    + '<div><div class="card"><p class="biz-name">Tu progreso</p><div class="bar" style="margin-top:12px"><i style="width:'+pct+'%;background:'+design.primaryColor+'"></i></div>'
-    + '<p class="note" style="margin-top:10px">'+pct+'% del camino · '+c.visitas+' visitas en total · última visita hace '+c.dias+' días.</p>'
-    + clientAlerts(c,b)
-    + '</div>'
+  var alerts = clientAlerts(c,b);
+  var h='<div class="hero"><h2>Mi tarjeta</h2></div><div class="grid cols2">'
+    + bankCardHTML(c, b, design, "qrCard")
+    + '<div>'
+    + (alerts ? '<div class="card"><p class="biz-name">Tu progreso</p>'
+      + '<p class="note" style="margin-top:10px">'+pct+'% del camino · '+c.visitas+' visitas en total · última visita hace '+c.dias+' días.</p>'
+      + alerts + '</div>' : '')
     + '<div class="card acc' + (accIsOpen("opts:" + c.codigo, false) ? " open" : "") + '" style="margin-top:12px">' + accHead("opts:" + c.codigo, false, '<span class="acc-titles"><span class="acc-title">Opciones de mi tarjeta</span><span class="acc-sub">QR, enlace y más</span></span>')
     + '<div class="acc-body"><div class="btn-row"><button class="btn brass" data-dlqr="qrCard" data-name="Tarjeta-'+c.codigo+'.png">Descargar QR de mi tarjeta</button><button class="btn" data-copy="'+esc(qrTextCard(c))+'">Copiar mi enlace + código</button><a class="btn" href="#/tarjeta">Volver a tarjetas</a><button class="btn" data-forget="1">No es mi tarjeta</button></div>'
     + '<p class="note" style="margin-top:12px">Muestra el QR para sellar en caja: lo escanean con su cámara y tu sello se suma al momento.</p></div></div>'
