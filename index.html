@@ -496,6 +496,16 @@ function cobroBannerHTML(b, meta){
   }
   var t = trialInfo(b, meta); if(!t) return "";
   var btn = cobroBtnsHTML(b, 199, linkPagoOf(meta));
+  /* Upsell Premium en el mismo banner (solo si no es Premium ni
+     Personalizado): tercer botón con beneficios cortos. */
+  if(!esPremium(b)){
+    var linkPrem = linkPagoPremiumOf(meta);
+    var waPrem = waCobroLink("5580774109", "Hola, soy de " + (b.nombre || "mi negocio") + " y quiero el plan Premium de NEXO de $249/mes.");
+    var hrefPrem = linkPrem || waPrem;
+    if(hrefPrem) btn += '<div style="margin-top:12px;padding-top:12px;border-top:1px solid rgba(169,126,18,.45)">'
+      + '<a class="btn small" href="' + esc(hrefPrem) + '" target="_blank" rel="noopener" style="border:2px solid #a97e12;color:#7c5c0d;font-weight:700;background:rgba(169,126,18,.10)">⭐ Quiero Premium $249/mes</a>'
+      + '<p class="note" style="margin-top:8px">Exclusividad en tu zona, notificaciones a tus clientes y foto en tu tarjeta.</p></div>';
+  }
   if(t.pausado) return '<div class="alert red" style="margin-top:14px"><b>Servicio pausado:</b> activa tu plan para seguir sellando.' + btn + '</div>';
   if(t.vencida){
     var extra = (meta && meta.pausaAuto === true) ? ' Tu servicio se pausará si no activas tu plan.' : '';
