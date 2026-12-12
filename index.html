@@ -377,14 +377,15 @@ const FIREBASE_CONFIGURED = firebaseConfig.apiKey !== "TU_API_KEY"
    true y publicar las reglas de Storage (storage.rules). */
 var STORAGE_ENABLED = false;
 
-/* ---------- Notificaciones + foto Premium (reactivado 2026-12-12) ----------
-   La notificación de prueba SÍ llegó al teléfono de Sergio (con
-   retraso), así que notificaciones push y foto de fondo vuelven a
-   ser visibles como beneficio Premium. La subida de la foto sigue
-   tras STORAGE_ENABLED (sin Blaze/Storage, Premium ve
-   "en preparación"). Para pausar de nuevo: poner ambas en false. */
-var NOTIFICACIONES_ENABLED = true;
-var FOTO_FONDO_ENABLED = true;
+/* ---------- Notificaciones + foto Premium (OCULTO 2026-12-12) ----------
+   Sergio ordenó esconder TODO indicio de Premium porque la foto de
+   fondo aún no funciona (sin Blaze/Storage): sin sección de
+   notificaciones ni foto en el portal, sin botón en la tarjeta del
+   cliente, sin botón Premium en el banner de cobro y planes
+   visibles solo Prueba gratis / Normal $199. El código queda
+   dormido y reversible: reactivar = ambas en true (+ Blaze). */
+var NOTIFICACIONES_ENABLED = false;
+var FOTO_FONDO_ENABLED = false;
 
 /* ---------- Notificaciones push (FCM) ----------
    FASE 1: el cliente puede activar notificaciones en su tarjeta/wallet
@@ -423,8 +424,8 @@ function esPremium(b){ return !!b && (b.plan === "premium" || b.plan === "person
    contrata desde el portal). */
 function planVisibleInfo(b){
   if(b && b.plan === "prueba") return PLANS.prueba;
-  if(b && b.plan === "premium") return PLANS.premium;
-  if(b && b.plan === "personalizado") return {name:"Personalizado", price: precioMensual(b)};
+  if(NOTIFICACIONES_ENABLED && b && b.plan === "premium") return PLANS.premium;
+  if(NOTIFICACIONES_ENABLED && b && b.plan === "personalizado") return {name:"Personalizado", price: precioMensual(b)};
   return PLANS.normal;
 }
 /* Lo que realmente paga el negocio al mes. Si ya tiene precioMensual
@@ -487,7 +488,7 @@ function cobroBtnsHTML(b, monto, link){
 /* Banner de cobro en el portal: prueba por vencer/vencida ($199) y
    Premium con servicio suspendido o día de pago cercano ($249). */
 function cobroBannerHTML(b, meta){
-  if(b && b.plan === "premium"){
+  if(NOTIFICACIONES_ENABLED && b && b.plan === "premium"){
     var btnP = cobroBtnsHTML(b, 249, linkPagoPremiumOf(meta));
     if(b.estado !== "activo") return '<div class="alert red" style="margin-top:14px"><b>Tu servicio Premium está ' + esc(b.estado || "suspendido") + ':</b> regulariza tu pago de $249/mes para reactivarlo.' + btnP + '</div>';
     var p = proximoDiaPago(b);
@@ -498,7 +499,7 @@ function cobroBannerHTML(b, meta){
   var btn = cobroBtnsHTML(b, 199, linkPagoOf(meta));
   /* Upsell Premium en el mismo banner (solo si no es Premium ni
      Personalizado): tercer botón con beneficios cortos. */
-  if(!esPremium(b)){
+  if(NOTIFICACIONES_ENABLED && !esPremium(b)){
     var linkPrem = linkPagoPremiumOf(meta);
     var waPrem = waCobroLink("5580774109", "Hola, soy de " + (b.nombre || "mi negocio") + " y quiero el plan Premium de NEXO de $249/mes.");
     var hrefPrem = linkPrem || waPrem;
@@ -991,7 +992,7 @@ function bizTitleStyle(b){
    más la fuente elegida. */
 function cardStyleAttr(design, b){
   var style = "color:" + design.textColor + ";border-radius:" + cardRadius(design) + ";font-family:" + cardFontStack(b) + ";";
-  if(b && b.cardBgUrl){
+  if(FOTO_FONDO_ENABLED && b && b.cardBgUrl){
     style += "background:linear-gradient(rgba(10,10,10,.62),rgba(10,10,10,.62)),url('" + esc(b.cardBgUrl) + "') center/cover;";
   } else {
     style += "background:" + cardBackground(design) + ";";
@@ -1014,7 +1015,7 @@ function bankCardStyleAttr(design, b){
   var accent = design.primaryColor || b.color || "#0b6bff";
   var style = "color:" + design.textColor + ";font-family:" + cardFontStack(b)
     + ";--card-accent:" + accent + ";--card-ink:" + design.textColor + ";";
-  if(b && b.cardBgUrl){
+  if(FOTO_FONDO_ENABLED && b && b.cardBgUrl){
     style += "background:linear-gradient(rgba(8,10,14,.78),rgba(8,10,14,.86)),url('" + esc(b.cardBgUrl) + "') center/cover;";
   } else {
     var base = design.backgroundColor || accent;
