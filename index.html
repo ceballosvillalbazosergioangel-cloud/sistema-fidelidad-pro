@@ -6,11 +6,12 @@
 <meta name="color-scheme" content="light dark" />
 <link rel="icon" href="data:," />
 <link rel="manifest" href="/manifest.json" />
-<meta name="theme-color" content="#a97e12" />
+<meta name="theme-color" content="#0b6bff" />
+<meta name="description" content="NEXO — Conectamos negocios. Creamos lealtad. Tarjetas de fidelidad digitales sin app que descargar." />
 <meta name="apple-mobile-web-app-capable" content="yes" />
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
 <link rel="apple-touch-icon" href="/icon-192.png" />
-<title>Sistema Fidelidad Pro</title>
+<title>NEXO — Conectamos negocios. Creamos lealtad.</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Alex+Brush&family=Allura&family=Archivo:wght@500;600;700;800;900&family=Archivo+Narrow:wght@600;700&family=Great+Vibes&family=JetBrains+Mono:wght@500;700&family=Pinyon+Script&family=Pirata+One&display=swap" rel="stylesheet">
@@ -20,16 +21,16 @@ var QRCode;!function(){function a(a){this.mode=c.MODE_8BIT_BYTE,this.data=a,this
 </script>
 <style>
 :root{
-  --bg:#f2f2ef; --surface:#ffffff; --surface2:#e9e9e4; --ink:#17150f; --muted:#6d6a5e;
-  --line:#d8d5c9; --brass:#a97e12; --brass-soft:#f3e9c8; --teal:#0f766e; --red:#b3372c; --green:#1e7a46;
-  --chip:#17150f; --chip-ink:#f5f1e6; --shadow:0 10px 30px rgba(23,21,15,.08);
+  --bg:#f4f6f8; --surface:#ffffff; --surface2:#e8edf3; --ink:#0a0f16; --muted:#5b6b7d;
+  --line:#d7e0ea; --brass:#0b6bff; --brass-soft:#dbeaff; --teal:#0f766e; --red:#b3372c; --green:#1e7a46;
+  --chip:#0a0a0a; --chip-ink:#ffffff; --shadow:0 10px 30px rgba(10,30,60,.08);
   --radius:14px;
 }
 @media (prefers-color-scheme: dark){
   :root{
-    --bg:#12110d; --surface:#1c1a14; --surface2:#26231b; --ink:#f2eee1; --muted:#a49e8c;
-    --line:#38342a; --brass:#d9ab2d; --brass-soft:#33290f; --teal:#2dd4bf; --red:#f0857a; --green:#5cc98a;
-    --chip:#f2eee1; --chip-ink:#17150f; --shadow:0 10px 30px rgba(0,0,0,.35);
+    --bg:#05080d; --surface:#0d131c; --surface2:#16202e; --ink:#f2f7ff; --muted:#93a5ba;
+    --line:#223145; --brass:#3d94ff; --brass-soft:#0d2a52; --teal:#2dd4bf; --red:#f0857a; --green:#5cc98a;
+    --chip:#ffffff; --chip-ink:#0a0a0a; --shadow:0 10px 30px rgba(0,0,0,.45);
   }
 }
 *{box-sizing:border-box}
@@ -49,6 +50,10 @@ a{color:inherit}
 .modules a{text-decoration:none;padding:9px 13px;border-radius:999px;font-size:.82rem;font-weight:700;display:flex;align-items:center;gap:7px;min-height:2.5rem;color:var(--muted)}
 .modules a .n{font-family:"JetBrains Mono",monospace;font-size:.68rem;border:1px solid currentColor;border-radius:5px;padding:1px 5px}
 .modules a.active{background:var(--chip);color:var(--chip-ink)}
+.brand{display:flex;align-items:center;gap:10px;text-decoration:none;font-weight:900;letter-spacing:.32em;font-size:1.05rem}
+.nexo-mark{display:inline-flex;align-items:center;justify-content:center;background:#0a0a0a;border-radius:22%;flex:none}
+.nexo-hero{display:flex;align-items:center;gap:16px;margin-bottom:10px}
+.hero h2.nexo-word{letter-spacing:.32em;margin:0}
 
 /* ---------- Hero strip ---------- */
 .hero{padding:26px 0 6px}
@@ -217,7 +222,8 @@ if (location.hostname === "ceballosvillalbazosergioangel-cloud.github.io") {
 <body>
 <header class="topbar">
   <div class="topbar-in">
-    <nav class="modules" id="modNav" aria-label="Módulos del sistema" style="display:none">
+    <a class="brand" href="#/" aria-label="NEXO — inicio"><span class="nexo-mark" style="width:38px;height:38px" aria-hidden="true"><svg viewBox="0 0 64 64" width="72%" height="72%"><path fill="#fff" d="M12 52V24Q12 12 24 12l16 22V12h12v28q0 12-12 12L24 30v22z"/><path stroke="#0a0a0a" stroke-width="3.4" d="M20 44L44 20"/></svg></span>NEXO</a>
+    <nav class="modules" id="modNav" aria-label="Módulos de NEXO" style="display:none">
       <a href="#/admin" data-mod="admin"><span class="n">01</span> Panel del dueño</a>
       <a href="#/portal" data-mod="portal"><span class="n">02</span> Portal del negocio</a>
       <a href="#/tarjeta" data-mod="tarjeta"><span class="n">03</span> Tarjetas</a>
@@ -253,7 +259,7 @@ if (location.hostname === "ceballosvillalbazosergioangel-cloud.github.io") {
 <script type="module">
 
 /* ============================================================
-   Fidelidad Pro — 3 módulos en un mismo sistema
+   NEXO — 3 módulos en un mismo sistema (antes Sistema Fidelidad Pro)
    01 Admin (dueño) · 02 Portal (negocio) · 03 Tarjeta (cliente)
    Versión migrada a Firebase (Firestore + Auth).
    Los datos ya NO viven en el navegador: viven en Firestore,
@@ -271,7 +277,8 @@ import { getStorage, ref, uploadBytes, getDownloadURL } from "https://www.gstati
 /* ---------- CONFIGURACIÓN DE FIREBASE ---------- */
 /* Proyecto: sistema-fidelidad-pro (plan Spark, gratis, sin facturación)
    Firestore en modo producción (us-central1) + Auth correo/contraseña.
-   App web: "Sistema Fidelidad Pro Web".
+   App web registrada en Firebase como "Sistema Fidelidad Pro Web"
+   (nombre interno de la consola, no visible para el usuario).
    La apiKey de Firebase es un identificador público del proyecto
    (la seguridad real la dan las reglas de Firestore), no una clave secreta. */
 const firebaseConfig = {
@@ -684,7 +691,7 @@ function cardRadius(design){ return design.style === "moderno" ? "10px" : "20px"
    pilas del sistema; las script/caligrafia y la gotica se cargan de
    Google Fonts (gratis) en el <head>, con cursive de respaldo. */
 var CARD_FONTS = {
-  archivo:   {label:"Archivo (la del sistema)", stack:"'Archivo', system-ui, sans-serif"},
+  archivo:   {label:"Archivo (la de NEXO)", stack:"'Archivo', system-ui, sans-serif"},
   georgia:   {label:"Georgia (serif elegante)", stack:"Georgia, 'Times New Roman', serif"},
   verdana:   {label:"Verdana (clara y ancha)",  stack:"Verdana, Geneva, sans-serif"},
   trebuchet: {label:"Trebuchet (moderna)",      stack:"'Trebuchet MS', Verdana, sans-serif"},
@@ -950,7 +957,7 @@ async function loginOwner(email, password){
   var cred = await signInWithEmailAndPassword(auth, email, password);
   if((cred.user.email || "").toLowerCase() !== OWNER_EMAIL){
     await signOut(auth);
-    throw new Error("Esta cuenta no es la del dueño del sistema.");
+    throw new Error("Esta cuenta no es la del dueño de NEXO.");
   }
   return cred.user;
 }
@@ -1019,7 +1026,7 @@ function exportCSV(slug, shops, clients){
    ============================================================ */
 function renderNotConfigured(){
   var h = '<div class="hero"><h2>Falta conectar <em>Firebase</em></h2>'
-    + '<p>El sistema está publicado, pero todavía no tiene base de datos. Pega tu configuración de Firebase en el archivo y recarga la página.</p></div>'
+    + '<p>NEXO está publicado, pero todavía no tiene base de datos. Pega tu configuración de Firebase en el archivo y recarga la página.</p></div>'
     + '<div class="card"><p class="biz-name">Cómo conectarlo (5 minutos)</p>'
     + '<ol class="note" style="font-size:.9rem;line-height:1.9;margin:10px 0 0;padding-left:20px">'
     + '<li>Entra a <b>console.firebase.google.com</b> y crea el proyecto.</li>'
@@ -1046,8 +1053,8 @@ function renderLogin(kind, slug){
   if(kind === "barber" && !slug){ renderUnifiedLogin(); return; }
   var title = kind === "owner" ? "Panel del dueño" : "Portal del negocio";
   var hint = kind === "owner"
-    ? "Solo entra el dueño del sistema con su correo y contraseña de Firebase."
-    : "Entra con el correo y la contraseña que te dio el dueño del sistema.";
+    ? "Solo entra el dueño de NEXO con su correo y contraseña de Firebase."
+    : "Entra con el correo y la contraseña que te dio el dueño de NEXO.";
   var h = '<div class="hero"><h2>' + title + '</h2><p>' + hint + '</p></div>'
     + '<form class="card" id="formLogin" style="max-width:520px;margin:0 auto">'
     + '<label class="f">Correo<input required name="email" type="email" placeholder="correo@ejemplo.com" autocomplete="username"></label>'
@@ -1055,7 +1062,7 @@ function renderLogin(kind, slug){
     + '<div class="btn-row"><button class="btn primary" type="submit">Entrar</button></div>'
     + (kind === "owner"
         ? '<p class="note" style="margin-top:10px">¿Eres un negocio? <a href="#/entrar">Entra a tu portal</a> con tu correo y contraseña.</p>'
-        : '<p class="note" style="margin-top:10px">¿Eres el dueño del sistema? <a href="#/entrar">Entra aquí</a> con tu correo y contraseña.</p>'
+        : '<p class="note" style="margin-top:10px">¿Eres el dueño de NEXO? <a href="#/entrar">Entra aquí</a> con tu correo y contraseña.</p>'
           + '<p class="note" style="margin-top:10px">¿Tienes un negocio y aún no tienes tu portal? <a href="#/registro-negocio">Regístrate aquí</a> y el dueño aprueba tu registro.</p>')
     + '<p class="note" id="loginErr"></p></form>';
   document.getElementById("app").innerHTML = h;
@@ -1084,13 +1091,21 @@ function renderLogin(kind, slug){
    sola (dueño por su correo; negocio por barberAccounts/{uid}) y te lleva
    a donde te toca. Los clientes no usan contraseña: entran a su tarjeta
    por correo o código desde el mostrador. */
+/* Logo NEXO: N gruesa con corte diagonal (tablero de marca de Sergio).
+   Cuadro negro redondeado con la N blanca, como el icono de la app. */
+function nexoMark(size){
+  return '<span class="nexo-mark" style="width:' + size + 'px;height:' + size + 'px" aria-hidden="true">'
+    + '<svg viewBox="0 0 64 64" width="72%" height="72%"><path fill="#fff" d="M12 52V24Q12 12 24 12l16 22V12h12v28q0 12-12 12L24 30v22z"/>'
+    + '<path stroke="#0a0a0a" stroke-width="3.4" d="M20 44L44 20"/></svg></span>';
+}
+
 function renderHome(){
   if(isOwner){ location.hash = "#/admin"; return; }
   if(myRole === "barber" && mySlug){ location.hash = portalRoute({slug: mySlug}); return; }
-  var h = '<div class="hero"><h2>Sistema <em>Fidelidad Pro</em></h2>'
-    + '<p>Tarjetas de sellos para negocios y sus clientes. Elige quién eres para entrar.</p></div>'
+  var h = '<div class="hero"><div class="nexo-hero">' + nexoMark(64) + '<h2 class="nexo-word">NEXO</h2></div>'
+    + '<p><b>Conectamos negocios. Creamos lealtad.</b> Tarjetas de sellos para negocios y sus clientes. Elige quién eres para entrar.</p></div>'
     + '<div class="grid cols3">'
-    + '<article class="card"><p class="biz-name">Soy el dueño</p><p class="biz-meta">Administro todo el sistema: los negocios, sus planes y las solicitudes.</p><div class="btn-row"><a class="btn primary" href="#/entrar">Entrar como dueño</a></div></article>'
+    + '<article class="card"><p class="biz-name">Soy el dueño</p><p class="biz-meta">Administro todo en NEXO: los negocios, sus planes y las solicitudes.</p><div class="btn-row"><a class="btn primary" href="#/entrar">Entrar como dueño</a></div></article>'
     + '<article class="card"><p class="biz-name">Soy un negocio</p><p class="biz-meta">Entro a mi portal para sellar tarjetas y ver a mis clientes.</p><div class="btn-row"><a class="btn primary" href="#/entrar">Entrar a mi portal</a></div><p class="note" style="margin-top:10px">¿Aún no tienes tu negocio? <a href="#/registro-negocio">Regístrate aquí</a> y el dueño aprueba tu registro.</p></article>'
     + '<article class="card"><p class="biz-name">Soy cliente</p><p class="biz-meta">Veo mi tarjeta de sellos y mi premio con mi correo, sin contraseña.</p><div class="btn-row"><a class="btn primary" href="#/tarjeta">Ver mi tarjeta</a></div></article>'
     + '</div>';
@@ -1103,10 +1118,10 @@ function renderUnifiedLogin(){
   var h;
   if(currentUser){
     h = '<div class="hero"><h2>Entrar</h2><p>Esta cuenta no tiene un negocio registrado.</p></div>'
-      + '<div class="card" style="max-width:520px;margin:0 auto"><p class="note">Este correo no tiene un negocio registrado. Regístrate o habla con el dueño del sistema.</p>'
+      + '<div class="card" style="max-width:520px;margin:0 auto"><p class="note">Este correo no tiene un negocio registrado. Regístrate o habla con el dueño de NEXO.</p>'
       + '<div class="btn-row"><a class="btn primary" href="#/registro-negocio">Registrar mi negocio</a><button class="btn" id="btnLogout">Cerrar sesión</button></div></div>';
   } else {
-    h = '<div class="hero"><h2>Entrar</h2><p>Entra con tu correo y contraseña. Si eres el dueño del sistema o tienes un negocio, el sistema detecta quién eres y te lleva a donde te toca.</p></div>'
+    h = '<div class="hero"><h2>Entrar</h2><p>Entra con tu correo y contraseña. Si eres el dueño de NEXO o tienes un negocio, NEXO detecta quién eres y te lleva a donde te toca.</p></div>'
       + '<form class="card" id="formLogin" style="max-width:520px;margin:0 auto">'
       + '<label class="f">Correo<input required name="email" type="email" placeholder="correo@ejemplo.com" autocomplete="username"></label>'
       + '<label class="f">Contraseña<input required name="password" type="password" placeholder="Tu contraseña" autocomplete="current-password"></label>'
@@ -1154,7 +1169,7 @@ async function renderRegistroBarbero(){
   }
   if(seq !== ROUTER_SEQ) return;
   var h = '<div class="hero"><h2>Registra tu negocio. <em>Empieza hoy.</em></h2>'
-    + '<p>Regístrate con tu correo y los datos de tu negocio. Tu solicitud llega al dueño del sistema: si te aprueba, entras a tu portal con este mismo correo y contraseña. Sin app que descargar.</p></div>';
+    + '<p>Regístrate con tu correo y los datos de tu negocio. Tu solicitud llega al dueño de NEXO: si te aprueba, entras a tu portal con este mismo correo y contraseña. Sin app que descargar.</p></div>';
   if(sol && sol.estado === "pendiente"){
     h += '<div class="card" style="max-width:640px;margin:0 auto"><p class="biz-name">Tu solicitud está en revisión</p>'
       + '<p class="biz-meta">' + esc(sol.nombre) + ' · ' + esc(tipoLabel(sol)) + ' · ' + esc(sol.dueno) + ' · ' + esc(sol.correo) + '</p>'
@@ -1312,7 +1327,7 @@ async function renderAdmin(){
   var seq = ROUTER_SEQ;
   if(!currentUser){ renderLogin("owner"); return; }
   if(!isOwner){
-    document.getElementById("app").innerHTML = '<div class="hero"><h2>Sin acceso</h2><p>Esta cuenta no es la del dueño del sistema.</p></div>'
+    document.getElementById("app").innerHTML = '<div class="hero"><h2>Sin acceso</h2><p>Esta cuenta no es la del dueño de NEXO.</p></div>'
       + '<div class="card"><p class="note">Sesión: <b>' + esc(currentUser.email || "") + '</b></p><div class="btn-row"><a class="btn primary" href="'+(mySlug ? portalRoute({slug: mySlug}) : "#/portal")+'">Ir al portal de mi negocio</a><button class="btn" id="btnLogout">Cerrar sesión</button></div></div>';
     document.getElementById("btnLogout").addEventListener("click", logout);
     return;
@@ -1345,12 +1360,12 @@ async function renderAdmin(){
   var premios = ALLCLIENTS.filter(function(c){var b=shopBySlug(c.barberia);return b && c.sellos>=b.regla;}).length;
   var riesgo = ALLCLIENTS.filter(function(c){return c.dias>=28;}).length;
 
-  var h = '<div class="hero"><h2>Tu panel. <em>Tú mandas</em> en todo el sistema.</h2>'
-    + '<p>Desde aquí das de alta negocios, controlas planes, pagos y estados de servicio. Al crear un negocio, el sistema genera automáticamente su portal (módulo 02) y la página de tarjetas de sus clientes (módulo 03), cada una con su ruta y su QR.</p>'
+  var h = '<div class="hero"><h2>Tu panel. <em>Tú mandas</em> en todo NEXO.</h2>'
+    + '<p>Desde aquí das de alta negocios, controlas planes, pagos y estados de servicio. Al crear un negocio, NEXO genera automáticamente su portal (módulo 02) y la página de tarjetas de sus clientes (módulo 03), cada una con su ruta y su QR.</p>'
     + '<div class="flow"><span><b>01</b> Creas el negocio</span><span><b>02</b> Se genera su portal + QR</span><span><b>03</b> Sus clientes ven su tarjeta</span></div>'
     + '<div class="authrow" style="margin-top:14px"><span class="note">Sesión: <b>' + esc(currentUser.email || "") + '</b> · Los datos se guardan en Firebase en tiempo real.</span><button class="btn small" id="btnLogout">Cerrar sesión</button></div></div>';
 
-  if(hasDemo) h += '<div class="alert gold" style="margin-top:16px;display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap"><span><b>Datos de ejemplo:</b> los 3 negocios y 6 clientes precargados son de demostración, para que veas cómo se ve el sistema lleno.</span><button class="btn small" data-wipe="1">Borrar ejemplos y empezar limpio</button></div>';
+  if(hasDemo) h += '<div class="alert gold" style="margin-top:16px;display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap"><span><b>Datos de ejemplo:</b> los 3 negocios y 6 clientes precargados son de demostración, para que veas cómo se ve NEXO lleno.</span><button class="btn small" data-wipe="1">Borrar ejemplos y empezar limpio</button></div>';
 
   h += '<div class="kpis">'
     + '<div class="kpi"><div class="lab">Ingreso mensual (MRR)</div><div class="val">'+money(mrr)+'</div><div class="sub">'+pagando.length+' negocios activos pagando</div></div>'
@@ -1368,7 +1383,7 @@ async function renderAdmin(){
   h += '<div class="acc sec' + (accIsOpen("solicitudes", pendientes.length > 0) ? " open" : "") + '">' + accHead("solicitudes", pendientes.length > 0, '<span class="acc-titles"><span class="acc-title">Solicitudes de negocios' + (pendientes.length ? ' <span class="pill" style="background:var(--brass);color:#fff">' + pendientes.length + ' pendiente' + (pendientes.length > 1 ? 's' : '') + '</span>' : '') + '</span><span class="acc-sub">Los negocios se registran solos con tu liga; tú solo aceptas o cancelas</span></span>')
     + '<div class="acc-body"><div class="card"><div class="btn-row" style="margin-top:0"><button class="btn primary small" data-copy="' + esc(regUrl) + '">Copiar liga de registro para negocios</button><span class="mono">' + esc(regUrl) + '</span></div>'
     + '<div class="btn-row"><button class="btn small" data-sweep-solicitudes="1"' + (limpiables ? '' : ' disabled') + '>' + (limpiables ? 'Limpiar aceptados y cancelados (' + limpiables + ')' : 'Nada que limpiar') + '</button><span class="note">Borra solo las solicitudes ya aprobadas o canceladas; las pendientes no se tocan y los negocios creados siguen existiendo.</span></div>'
-    + '<p class="note" style="margin-top:10px">Manda esta liga solo a los negocios que tú quieras. Si llega alguien que no invitaste, cancela su solicitud y no tendrá el sistema.</p>';
+    + '<p class="note" style="margin-top:10px">Manda esta liga solo a los negocios que tú quieras. Si llega alguien que no invitaste, cancela su solicitud y no tendrá NEXO.</p>';
   if(!SOLICITUDES.length) h += '<div class="empty">Todavía no hay solicitudes de registro.</div>';
   SOLICITUDES.forEach(function(s){
     h += '<div class="client"><div class="avatar" style="background:' + esc(s.color || "#a97e12") + '">' + initials(s.nombre) + '</div><div class="info">'
@@ -1401,14 +1416,14 @@ async function renderAdmin(){
     if(t && (t.vencida || t.dias <= 5)){
       cobros.push({b: b, orden: t.end.getTime(),
         detalle: t.vencida ? ("Prueba venció el " + fmtDate(t.end)) : ("Prueba vence el " + fmtDate(t.end) + " (en " + t.dias + " día" + (t.dias === 1 ? "" : "s") + ")"),
-        msg: "Hola " + b.nombre + ", soy Sergio de Sistema Fidelidad Pro. Tu prueba gratis " + (t.vencida ? "venció" : "vence") + " el " + fmtDate(t.end) + ". Activa tu plan de $199/mes aquí: " + linkPagoOf(PUBLIC_META)});
+        msg: "Hola " + b.nombre + ", soy Sergio de NEXO. Tu prueba gratis " + (t.vencida ? "venció" : "vence") + " el " + fmtDate(t.end) + ". Activa tu plan de $199/mes aquí: " + linkPagoOf(PUBLIC_META)});
       return;
     }
     if(b.plan !== "prueba"){
       var p = proximoDiaPago(b);
       if(p && p.dias <= 3) cobros.push({b: b, orden: p.fecha.getTime(),
         detalle: "Día de pago: " + fmtDate(p.fecha) + (p.dias === 0 ? " (hoy)" : " (en " + p.dias + " día" + (p.dias === 1 ? "" : "s") + ")"),
-        msg: "Hola " + b.nombre + ", soy Sergio de Sistema Fidelidad Pro. Se acerca tu día de pago (" + fmtDate(p.fecha) + ") de tu plan de $199/mes. Si aún no domicilias tu pago, actívalo aquí: " + linkPagoOf(PUBLIC_META)});
+        msg: "Hola " + b.nombre + ", soy Sergio de NEXO. Se acerca tu día de pago (" + fmtDate(p.fecha) + ") de tu plan de $199/mes. Si aún no domicilias tu pago, actívalo aquí: " + linkPagoOf(PUBLIC_META)});
     }
   });
   cobros.sort(function(a, b2){ return a.orden - b2.orden; });
@@ -1537,7 +1552,7 @@ async function renderAdmin(){
     + '<div class="acc-body"><div class="grid cols3">'
     + '<div class="card"><p class="biz-name">Prueba gratis</p><p class="biz-meta">Sin pagar, para que lo pruebe</p><div class="kpi" style="box-shadow:none;border:none;padding:10px 0 0"><div class="val">$0</div></div><p class="note">Tú eliges cuántos días dura su prueba (por defecto ' + OWNER_DEFAULTS.trialDiasDefault + ' días, se cambia en Ajustes del dueño).</p></div>'
     + '<div class="card" style="border-color:var(--brass)"><p class="biz-name">Normal · recomendado</p><p class="biz-meta">El plan normal de venta</p><div class="kpi" style="box-shadow:none;border:none;padding:10px 0 0"><div class="val">$199<span style="font-size:.9rem;color:var(--muted)">/mes</span></div></div><p class="note">Todo incluido: portal, tarjetas, sellos, referidos, menú y diseño. Un servicio promedio cuesta $180–$190: con 2 visitas extra al mes, el negocio ya lo pagó.</p></div>'
-    + '<div class="card"><p class="biz-name">Premium</p><p class="biz-meta">Normal + exclusividad en su zona</p><div class="kpi" style="box-shadow:none;border:none;padding:10px 0 0"><div class="val">$249<span style="font-size:.9rem;color:var(--muted)">/mes</span></div></div><p class="note">Todo lo del Normal y además es el único negocio de su tipo con el sistema en su zona. Márcalo como “Exclusiva en su zona” en su editor.</p></div>'
+    + '<div class="card"><p class="biz-name">Premium</p><p class="biz-meta">Normal + exclusividad en su zona</p><div class="kpi" style="box-shadow:none;border:none;padding:10px 0 0"><div class="val">$249<span style="font-size:.9rem;color:var(--muted)">/mes</span></div></div><p class="note">Todo lo del Normal y además es el único negocio de su tipo con NEXO en su zona. Márcalo como “Exclusiva en su zona” en su editor.</p></div>'
     + '<div class="card"><p class="biz-name">Personalizado</p><p class="biz-meta">Precio de amigos</p><div class="kpi" style="box-shadow:none;border:none;padding:10px 0 0"><div class="val">Tú eliges</div></div><p class="note">Ponle el precio mensual que quieras a ese negocio, desde su editor. El MRR suma lo que realmente paga cada uno.</p></div>'
     + '</div>'
     + '<div class="card" style="margin-top:12px"><p class="biz-name">Tu calculadora (con el plan Normal, $199)</p><div class="stat-mini" style="border:none;margin-top:6px">'
@@ -1862,7 +1877,7 @@ async function renderPortal(slug){
     + '<div class="flow"><span><b>RUTA</b> '+esc(fullUrl(portalRoute(b)))+'</span><span><b>ACCESO</b> '+b.acceso+'</span><span><b>TARJETAS</b> '+esc(fullUrl(cardsRoute(b)))+'</span></div>'
     + '<div class="authrow" style="margin-top:14px"><button class="btn small" id="btnLogout">Cerrar sesión</button></div></div>';
 
-  if(b.estado!=="activo") h+='<div class="alert red" style="margin-top:14px"><b>Servicio '+b.estado+'.</b> El dueño del sistema debe reactivarlo desde el módulo 01 para seguir sellando.</div>';
+  if(b.estado!=="activo") h+='<div class="alert red" style="margin-top:14px"><b>Servicio '+b.estado+'.</b> El dueño de NEXO debe reactivarlo desde el módulo 01 para seguir sellando.</div>';
   h += cobroBannerHTML(b, PUBLIC_META);
 
   h += '<div class="kpis">'
@@ -1909,7 +1924,7 @@ async function renderPortal(slug){
     + '<label class="f">Color de mi marca<input name="color" type="color" value="'+b.color+'"></label></div>'
     + '<div class="btn-row"><button class="btn primary" type="submit">Guardar ajustes</button></div></form></div></div>';
 
-  /* Diseño de tarjeta (solo el dueño de este negocio y el dueño del sistema) */
+  /* Diseño de tarjeta (solo el dueño de este negocio y el dueño de NEXO) */
   var design = getCardDesign(b);
   /* Tarjeta de subida de imagen de fondo: solo se muestra si Storage está
      activado (ver STORAGE_ENABLED). Sin bucket, el botón fallaría al subir. */
@@ -2314,7 +2329,7 @@ async function renderWalletView(email){
 }
 
 /* Nota: por seguridad, la lista de tarjetas de un negocio solo la ven
-   el dueño del sistema y el dueño del negocio (desde sus módulos).
+   el dueño de NEXO y el dueño del negocio (desde sus módulos).
    Aquí, en público, el cliente se registra o busca su tarjeta con su código. */
 async function renderCardsHome(slug){
   var seq = ROUTER_SEQ;
@@ -2323,7 +2338,7 @@ async function renderCardsHome(slug){
     if(seq !== ROUTER_SEQ) return;
     if(!b){ renderCardsHome(); return; }
     /* Si este teléfono ya tiene una tarjeta de este negocio, ábrela directo
-       (solo para clientes sin sesión; el dueño del negocio y el dueño del sistema ven la página). */
+       (solo para clientes sin sesión; el dueño del negocio y el dueño de NEXO ven la página). */
     if(myRole === "public"){
       var saved = getMyCards()[slug];
       if(saved){
@@ -2498,7 +2513,7 @@ async function renderCard(slug, cod){
    El cliente muestra el QR de su tarjeta; el negocio lo escanea con la
    cámara normal de su teléfono y el enlace se abre en su navegador, donde
    ya tiene su sesión (no hay escáner dentro de la app).
-   Solo el dueño de ESE negocio (o el dueño del sistema) sella: cualquier
+   Solo el dueño de ESE negocio (o el dueño de NEXO) sella: cualquier
    otro (público u otro negocio) solo ve la tarjeta en solo lectura, sin sellar.
    Después de sellar se cambia la ruta, así que recargar la página no
    vuelve a sellar. */

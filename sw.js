@@ -1,11 +1,11 @@
-/* Fidelidad Pro — Service worker (PWA mínima y segura).
+/* NEXO — Service worker (PWA mínima y segura).
    - NUNCA cachea el HTML: index.html y las rutas de la app siempre van
      a la red, para no servir nunca una versión vieja del sistema.
    - Cache-first SOLO para los archivos estáticos de la PWA (iconos y
      manifest), que no cambian.
    - Todo lo demás (Firestore, Auth, Storage, Google Fonts) pasa directo
      a la red sin tocarse. */
-var CACHE = "fidelidad-pro-v1";
+var CACHE = "nexo-v2";
 var STATIC_ASSETS = ["/icon-192.png", "/icon-512.png", "/manifest.json"];
 
 self.addEventListener("install", function (event) {
