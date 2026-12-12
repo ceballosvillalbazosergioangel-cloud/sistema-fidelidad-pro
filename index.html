@@ -1478,6 +1478,8 @@ async function renderAdmin(){
       + '</div>'
       + (conflict ? '<div class="alert red"><b>Ya hay un negocio exclusivo en esta zona:</b> '+esc(conflict.nombre)+' también es exclusivo en “'+esc(b.zona)+'” ('+esc(tipoPluralOf(conflict))+'). El dueño decide cuál queda.</div>' : '')
       + '<form class="shop-editor" data-editshop="'+b.slug+'"><div class="form-grid c2">'
+      + '<label class="f">Nombre del negocio<input name="nombre" required maxlength="100" value="'+esc(b.nombre)+'"><span>El nombre visible; la liga y el QR no cambian.</span></label>'
+      + '<label class="f">Correo de contacto<input name="correo" type="email" maxlength="100" value="'+esc(b.correo||"")+'" placeholder="correo@negocio.com"></label>'
       + '<label class="f">Plan<select name="plan">'+planOptsHTML+'</select></label>'
       + '<label class="f">Tipo de negocio<select name="tipoNegocio">'+tipoOptsEditHTML+'</select></label>'
       + '<label class="f">Precio mensual (MXN)<input name="precioMensual" type="number" min="0" step="1" value="'+precioMensual(b)+'"><span>Lo que realmente paga al mes.</span></label>'
@@ -1603,8 +1605,10 @@ function bindAdmin(){
       toast("Ajustes del dueño guardados");
     } catch(err){ toast(errMsg(err)); }
   });
-  /* Editor por negocio: plan, precio, prueba, día de pago, zona,
-     exclusividad, regla, premio, color, dueño y teléfono. */
+  /* Editor por negocio: nombre, correo de contacto, plan, precio,
+     prueba, día de pago, zona, exclusividad, regla, premio, color,
+     dueño y teléfono. El slug nunca cambia: la liga y el QR impreso
+     de un espacio convertido siguen funcionando tras renombrarlo. */
   document.querySelectorAll("[data-editshop]").forEach(function(form){
     form.addEventListener("submit", async function(e){
       e.preventDefault();
@@ -1615,9 +1619,14 @@ function bindAdmin(){
       if(["prueba","normal","premium","personalizado","lanzamiento","basico","pro"].indexOf(plan) < 0) plan = b.plan;
       var tipoNegocio=(d.get("tipoNegocio")||b.tipoNegocio||"barberia").toString();
       if(!TIPOS_NEGOCIO[tipoNegocio]) tipoNegocio = b.tipoNegocio || "barberia";
+      var nombre=(d.get("nombre")||"").toString().trim().slice(0,100) || b.nombre;
+      var correo=(d.get("correo")||"").toString().trim().slice(0,100);
+      if(correo && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(correo)){ toast("El correo de contacto no es válido"); return; }
       var trialDias=numField(d, "trialDias", trialDiasOf(b), 1, 90);
       var diaPagoRaw=(d.get("diaPago")||"").toString().trim();
       var patch={
+        nombre:nombre,
+        correo:correo,
         plan:plan,
         tipoNegocio:tipoNegocio,
         precioMensual: numField(d, "precioMensual", planInfo(plan).price, 0, 100000),
@@ -1639,7 +1648,7 @@ function bindAdmin(){
         await updateShop(slug, patch);
         var conf = patch.exclusivo ? exclusiveConflict(SHOPS, slug, patch.zona, patch.tipoNegocio) : null;
         if(conf) toast("Guardado. Ojo: ya hay un negocio exclusivo en esta zona (" + conf.nombre + " · " + tipoPluralOf(conf) + ").");
-        else toast("Cambios guardados en " + b.nombre);
+        else toast("Cambios guardados en " + patch.nombre);
         renderAdmin();
       } catch(err){ toast(errMsg(err)); }
     });
@@ -1647,7 +1656,20 @@ function bindAdmin(){
   document.querySelectorAll("[data-estado]").forEach(function(btn){
     btn.addEventListener("click", async function(){
       var b=shopBySlug(btn.getAttribute("data-slug")); if(!b) return;
-      try { await updateShop(b.slug, {estado: btn.getAttribute("data-estado")}); toast(b.nombre+": servicio "+btn.getAttribute("data-estado")); renderAdmin(); }
+      var nuevoEstado=btn.getAttribute("data-estado");
+      var patch={estado: nuevoEstado};
+      /* Conversión de espacio: al activar un negocio suspendido en plan
+         prueba, su prueba arranca ese día (hoy + trialDias, 14 por
+         defecto). No afecta negocios pagando. Efecto conocido: reactivar
+         un cliente real en prueba que estaba suspendido también le
+         reinicia la prueba desde hoy. */
+      var reiniciaPrueba = nuevoEstado === "activo" && b.estado !== "activo" && b.plan === "prueba";
+      if(reiniciaPrueba) patch.trialEndsAt = trialEndsAtFrom(trialDiasOf(b));
+      try {
+        await updateShop(b.slug, patch);
+        toast(b.nombre+": servicio "+nuevoEstado+(reiniciaPrueba ? " · prueba de "+trialDiasOf(b)+" días desde hoy" : ""));
+        renderAdmin();
+      }
       catch(err){ toast(errMsg(err)); }
     });
   });
