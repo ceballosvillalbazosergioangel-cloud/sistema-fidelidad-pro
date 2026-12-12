@@ -910,7 +910,12 @@ function downloadQR(boxId, filename){
   toast("QR descargado — listo para imprimir");
 }
 function estadoPill(b){
-  if(b.plan==="prueba") return '<span class="pill trial">Prueba · ' + trialDiasOf(b) + ' días</span>';
+  if(b.plan==="prueba"){
+    var t = trialInfo(b, PUBLIC_META);
+    if(t && !t.vencida) return '<span class="pill trial">Prueba · quedan ' + t.dias + ' día' + (t.dias === 1 ? '' : 's') + '</span>';
+    if(t && t.vencida) return '<span class="pill off">Prueba vencida</span>';
+    return '<span class="pill trial">Prueba · ' + trialDiasOf(b) + ' días</span>';
+  }
   if(b.estado==="activo") return '<span class="pill on">Activo</span>';
   if(b.estado==="suspendido") return '<span class="pill off">Suspendido</span>';
   return '<span class="pill off">Cancelado</span>';
