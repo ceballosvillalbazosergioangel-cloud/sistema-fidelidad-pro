@@ -2336,7 +2336,6 @@ async function renderPortal(slug){
   var riesgo = cs.filter(function(c){return c.dias>=28;}).length;
 
   var h='<div class="hero"><h2 style="color:'+b.color+'">'+esc(b.nombre)+'</h2><p>Portal de '+esc(b.dueno)+' · '+esc(tipoLabel(b))+' · Plan '+planInfo(b.plan).name+' ('+money(precioMensual(b))+'/mes) · '+estadoPill(b)+' &nbsp;Regla: <b>'+b.regla+' sellos = '+esc(b.premio)+'</b></p>'
-    + '<div class="flow"><span><b>RUTA</b> '+esc(fullUrl(portalRoute(b)))+'</span><span><b>ACCESO</b> '+b.acceso+'</span><span><b>TARJETAS</b> '+esc(fullUrl(cardsRoute(b)))+'</span></div>'
     + '<div class="authrow" style="margin-top:14px"><button class="btn small" id="btnLogout">Cerrar sesión</button></div></div>';
 
   if(b.estado!=="activo") h+='<div class="alert red" style="margin-top:14px"><b>Servicio '+b.estado+'.</b> El dueño de NEXO debe reactivarlo desde el módulo 01 para seguir sellando.</div>';
@@ -2353,16 +2352,16 @@ async function renderPortal(slug){
   h += '<div class="grid cols2"><div class="card acc' + (accIsOpen("qr", false) ? " open" : "") + '">' + accHead("qr", false, '<span class="acc-titles"><span class="acc-title">QR del mostrador</span><span class="acc-sub">Imprímelo y ponlo en el mostrador</span></span>')
     + '<div class="acc-body">'
     + '<p class="note">Este QR lleva a la página de tarjetas de tu negocio. Imprímelo y ponlo en el mostrador: tu cliente lo escanea, se registra y su tarjeta queda creada. La próxima vez que venga, su teléfono abre su tarjeta directo.</p>'
-    + '<div class="qr-wrap" style="margin-top:14px"><div class="qrbox" id="qrPortal"></div><span class="cap mono">'+esc(fullUrl(cardsRoute(b)))+'<br>Acceso del portal: '+b.acceso+'</span></div>'
-    + '<div class="btn-row" style="justify-content:center"><button class="btn brass" data-dlqr="qrPortal" data-name="QR-'+b.slug+'.png">Descargar QR (PNG)</button><a class="btn" href="'+cardsRoute(b)+'">Abrir página de tarjetas</a><button class="btn" data-copy="'+esc(qrTextPortal(b))+'">Copiar enlace + código</button></div></div></div>';
+    + '<div class="qr-wrap" style="margin-top:14px"><div class="qrbox" id="qrPortal"></div><span class="cap mono">'+esc(fullUrl(cardsRoute(b)))+'</span></div>'
+    + '<div class="btn-row" style="justify-content:center"><button class="btn brass" data-dlqr="qrPortal" data-name="QR-'+b.slug+'.png">Descargar QR (PNG)</button><a class="btn" href="'+cardsRoute(b)+'">Abrir página de tarjetas</a><button class="btn" data-copy="'+esc(fullUrl(cardsRoute(b)))+'">Copiar enlace de tarjetas</button></div></div></div>';
 
   /* Alta de cliente */
-  h += '<form class="card" id="formClient"><div class="sec-head" style="margin:0"><h3>Dar de alta un cliente</h3></div>'
+  h += '<div class="card acc' + (accIsOpen("altaCliente", false) ? " open" : "") + '">' + accHead("altaCliente", false, '<span class="acc-titles"><span class="acc-title">Dar de alta un cliente</span><span class="acc-sub">Crea su tarjeta de sellos</span></span>') + '<div class="acc-body"><form id="formClient">'
     + '<p class="note">Se crea su tarjeta con código único. Un correo = una tarjeta: si el correo ya tiene tarjeta en tu negocio, se abre la existente sin crear duplicado.</p>'
     + '<label class="f">Nombre del cliente<input required name="nombre" placeholder="Ej. Iván Torres"></label>'
     + '<label class="f">Correo del cliente<input required type="email" name="email" placeholder="cliente@correo.com" autocomplete="email"></label>'
     + '<label class="f">Teléfono / WhatsApp<input name="tel" placeholder="55 0000 0000"></label>'
-    + '<div class="btn-row"><button class="btn primary" type="submit" '+((b.estado!=="activo"||PORTAL_PAUSADO)?"disabled":"")+'>Crear su tarjeta</button></div></form></div>';
+    + '<div class="btn-row"><button class="btn primary" type="submit" '+((b.estado!=="activo"||PORTAL_PAUSADO)?"disabled":"")+'>Crear su tarjeta</button></div></form></div></div></div>';
 
   /* Mis clientes */
   h += '<div class="sec-head"><h3>Mis clientes</h3><p>Busca, sella y canjea desde aquí</p></div>'
