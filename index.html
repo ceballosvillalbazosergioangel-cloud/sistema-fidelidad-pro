@@ -1900,6 +1900,7 @@ function bindAdmin(){
       barberUid:null, barberEmail:"", demo:false, createdAt:serverTimestamp(),
       trialEndsAt: plan==="prueba" ? trialEndsAtFrom(trialDias) : null };
     if(diaPagoRaw !== "") b.diaPago = numField(d, "diaPago", null, 1, 31);
+    b.setupDone = !needsSetup(b);
     try { await createShopDoc(b); toast("Negocio creado: ya tiene portal y tarjetas"); location.hash = portalRoute(b); }
     catch(err){ toast(errMsg(err)); }
   });
@@ -2071,7 +2072,7 @@ function bindAdmin(){
           regla: s.regla, premio: s.premio, trialDias: trialDias, zona: "", exclusivo: false,
           tipoNegocio: tipoNegocio,
           servicios: defaultServicios(tipoNegocio),
-          barberUid: s.uid, barberEmail: s.correo, demo: false, createdAt: serverTimestamp(),
+          barberUid: s.uid, barberEmail: s.correo, demo: false, setupDone: true, createdAt: serverTimestamp(),
           trialEndsAt: s.plan === "prueba" ? trialEndsAtFrom(trialDias) : null };
         await createShopDoc(b);
         await setDoc(doc(db, "barberAccounts", s.uid), {slug: slug, email: s.correo, createdAt: serverTimestamp()});
@@ -2139,6 +2140,154 @@ function bindAdmin(){
 }
 
 /* ================= MÓDULO 02 · PORTAL DEL NEGOCIO ================= */
+
+/* ---------- Asistente "Completa tu negocio" (alta sin papel) ----------
+   Al reclamar su código, el espacio sigue llamándose "Espacio N" y sin
+   dueño asignado: en su primer portal aparece este asistente de ~1 minuto
+   (nombre, tipo, premio, sellos, color, menú opcional, teléfono, zona y
+   encargado) y al guardar queda personalizado. Solo aparece si el negocio
+   sigue sin configurar (nombre "Espacio N" o sin encargado) y sin la marca
+   setupDone; un negocio ya configurado (ej. Ilegal Fade Studio) nunca lo
+   ve. "Ahora no" lo pospone en este teléfono y deja un botón visible en el
+   portal mientras siga sin configurar; nunca bloquea el portal. Las reglas
+   solo permiten esta escritura UNA vez: exige setupDone=true en el mismo
+   guardado y después nombre/tipo/tel/zona/encargado vuelven a ser solo del
+   dueño de NEXO. El slug y el QR no cambian. */
+function needsSetup(b){
+  if(!b || b.setupDone === true) return false;
+  var nombre = (b.nombre || "").toString().trim();
+  var dueno = (b.dueno || "").toString().trim();
+  return /^espacio\s+\d+$/i.test(nombre) || !dueno || dueno.toLowerCase() === "sin asignar";
+}
+function setupPostponed(slug){ try { return localStorage.getItem("sfp_setup_pospuesto_" + slug) === "1"; } catch(e){ return false; } }
+function setSetupPostponed(slug, v){ try { if(v) localStorage.setItem("sfp_setup_pospuesto_" + slug, "1"); else localStorage.removeItem("sfp_setup_pospuesto_" + slug); } catch(e){} }
+function setupSvcRowHTML(s){
+  s = s || {};
+  return '<div class="setup-svc-row" style="display:grid;grid-template-columns:1fr 110px auto;gap:8px;align-items:end">'
+    + '<label class="f">Servicio<input name="svcNombre" placeholder="Ej. Corte clásico" value="' + esc(s.nombre || "") + '"></label>'
+    + '<label class="f">Precio $<input name="svcPrecio" type="number" min="0" step="1" placeholder="190" value="' + (typeof s.precio === "number" ? s.precio : "") + '"></label>'
+    + '<button class="btn small danger" type="button" data-setup-delsvc="1" aria-label="Quitar servicio">Quitar</button></div>';
+}
+function setupWizardHTML(b){
+  if(isOwner || !needsSetup(b)) return "";
+  var open = !setupPostponed(b.slug);
+  var nombreVal = /^espacio\s+\d+$/i.test((b.nombre || "").trim()) ? "" : (b.nombre || "");
+  var duenoVal = (!b.dueno || (b.dueno || "").trim().toLowerCase() === "sin asignar") ? "" : b.dueno;
+  var svcs = (b.servicios && b.servicios.length) ? b.servicios : [{}, {}, {}];
+  var h = '<div class="card" id="setupCard" style="margin-top:14px;border-color:var(--brass)">'
+    + '<div class="sec-head" style="margin:0"><h3>Completa tu negocio</h3></div>'
+    + '<p class="note">Tu negocio ya está activo. En 1 minuto déjalo con tu nombre y tu tarjeta lista para tus clientes, sin papel y sin esperar a nadie.</p>'
+    + '<div class="btn-row" id="setupOpenRow" style="margin-top:10px' + (open ? ';display:none' : '') + '"><button class="btn primary" type="button" id="btnSetupOpen">Completar mi negocio</button></div>'
+    + '<form id="formSetup" style="display:' + (open ? 'grid' : 'none') + ';gap:14px;margin-top:12px">'
+    + '<div><p class="note"><b>1 · Tu negocio</b></p><div class="form-grid c2" style="margin-top:8px">'
+    + '<label class="f">Nombre de tu negocio<input required name="nombre" maxlength="100" placeholder="Ej. Barbería El Faro" value="' + esc(nombreVal) + '"></label>'
+    + '<label class="f">Tipo de negocio<select name="tipoNegocio">' + tipoOptsHTML(b.tipoNegocio) + '</select></label>'
+    + '<label class="f">Tu nombre (dueño o encargado)<input name="dueno" maxlength="100" placeholder="Ej. Axel Rojas" value="' + esc(duenoVal) + '"></label>'
+    + '<label class="f">Teléfono / WhatsApp<input name="tel" maxlength="30" placeholder="55 0000 0000" value="' + esc(b.tel || "") + '"></label>'
+    + '<label class="f">Zona / colonia<input name="zona" maxlength="80" placeholder="Ej. Iztapalapa, Col. Centro" value="' + esc(b.zona || "") + '"></label>'
+    + '</div></div>'
+    + '<div><p class="note"><b>2 · Tu tarjeta de sellos</b></p><div class="form-grid c3" style="margin-top:8px">'
+    + '<label class="f">Premio<input required name="premio" maxlength="60" value="' + esc(b.premio || tipoNegocioOf(b).premio) + '"><span>Puedes poner un descuento o un extra, no tiene que ser gratis.</span></label>'
+    + '<label class="f">Sellos para el premio<input name="regla" type="number" min="4" max="15" value="' + (b.regla || 10) + '"></label>'
+    + '<label class="f">Color de tu tarjeta<input name="color" type="color" value="' + esc(b.color || "#a97e12") + '"></label>'
+    + '</div><div id="setupPreview" style="margin-top:12px"></div></div>'
+    + '<div><p class="note"><b>3 · Tu menú de servicios</b> (opcional, puedes agregarlo después)</p>'
+    + '<div id="setupSvcRows" style="display:grid;gap:10px;margin-top:8px">' + svcs.map(setupSvcRowHTML).join("") + '</div>'
+    + '<div class="btn-row" style="margin-top:10px"><button class="btn small" type="button" id="btnSetupAddSvc">+ Agregar servicio</button></div></div>'
+    + '<p class="note" id="setupErr"></p>'
+    + '<div class="btn-row"><button class="btn primary" type="submit">Guardar y dejar mi negocio listo</button>'
+    + '<button class="btn" type="button" id="btnSetupLater">Ahora no</button></div>'
+    + '<p class="note">Tu QR y tu enlace no cambian. Después podrás ajustar tu premio, sellos, color, diseño y menú cuando quieras desde este portal.</p>'
+    + '</form></div>';
+  return h;
+}
+function bindSetupWizard(b){
+  var card = document.getElementById("setupCard"); if(!card) return;
+  var form = document.getElementById("formSetup");
+  var openRow = document.getElementById("setupOpenRow");
+  function setOpen(open){
+    form.style.display = open ? "grid" : "none";
+    openRow.style.display = open ? "none" : "";
+    setSetupPostponed(b.slug, !open);
+    if(open) refreshSetupPreview();
+  }
+  document.getElementById("btnSetupOpen").addEventListener("click", function(){ setOpen(true); });
+  document.getElementById("btnSetupLater").addEventListener("click", function(){ setOpen(false); });
+  document.getElementById("btnSetupAddSvc").addEventListener("click", function(){
+    var rows = document.getElementById("setupSvcRows");
+    if(rows.children.length >= 30){ toast("Ya son muchos servicios; agrega el resto después en tu catálogo."); return; }
+    rows.insertAdjacentHTML("beforeend", setupSvcRowHTML({}));
+  });
+  document.getElementById("setupSvcRows").addEventListener("click", function(e){
+    var btn = e.target.closest ? e.target.closest("[data-setup-delsvc]") : null;
+    if(btn) btn.closest(".setup-svc-row").remove();
+  });
+  function refreshSetupPreview(){
+    var el = document.getElementById("setupPreview"); if(!el) return;
+    var d = new FormData(form);
+    var tipo = (d.get("tipoNegocio") || "barberia").toString();
+    var color = (d.get("color") || b.color || "#a97e12").toString();
+    var tmp = Object.assign({}, b, {
+      nombre: (d.get("nombre") || "").toString().trim() || "Tu negocio",
+      tipoNegocio: TIPOS_NEGOCIO[tipo] ? tipo : "barberia",
+      premio: (d.get("premio") || "").toString().trim() || TIPOS_NEGOCIO[tipo].premio,
+      regla: Math.max(4, Math.min(15, parseInt(d.get("regla"), 10) || b.regla || 10)),
+      color: color
+    });
+    var design = Object.assign({}, getCardDesign(b), {primaryColor: color});
+    var sample = {nombre:"Cliente ejemplo", tel:"", codigo:"EJE-0001", sellos:Math.min(3, tmp.regla), visitas:3, dias:0, historial:[]};
+    el.innerHTML = bankCardHTML(sample, tmp, design, null);
+  }
+  var tipoSel = form.querySelector('select[name="tipoNegocio"]');
+  var premioInp = form.querySelector('input[name="premio"]');
+  var premioAuto = premioInp.value;
+  tipoSel.addEventListener("change", function(){
+    /* Si el premio sigue siendo el sugerido, se actualiza con el tipo;
+       si el dueño ya lo escribió a mano, se respeta. */
+    if(premioInp.value === premioAuto){ premioInp.value = TIPOS_NEGOCIO[tipoSel.value].premio; premioAuto = premioInp.value; }
+    refreshSetupPreview();
+  });
+  form.addEventListener("input", refreshSetupPreview);
+  refreshSetupPreview();
+  form.addEventListener("submit", async function(e){
+    e.preventDefault();
+    var errEl = document.getElementById("setupErr"); errEl.textContent = "";
+    var d = new FormData(form);
+    var nombre = (d.get("nombre") || "").toString().trim().slice(0, 100);
+    if(!nombre || /^espacio\s+\d+$/i.test(nombre)){ errEl.textContent = "Escribe el nombre de tu negocio para dejarlo listo."; return; }
+    var tipo = (d.get("tipoNegocio") || "barberia").toString();
+    if(!TIPOS_NEGOCIO[tipo]) tipo = "barberia";
+    var color = (d.get("color") || b.color || "#a97e12").toString();
+    if(!/^#[0-9a-fA-F]{6}$/.test(color)) color = "#a97e12";
+    var servicios = [];
+    form.querySelectorAll(".setup-svc-row").forEach(function(row){
+      var n = row.querySelector('input[name="svcNombre"]').value.trim().slice(0, 80);
+      var pr = parseInt(row.querySelector('input[name="svcPrecio"]').value, 10);
+      if(n) servicios.push({id: svcId(), nombre: n, precio: isNaN(pr) || pr < 0 ? 0 : pr});
+    });
+    var patch = {
+      nombre: nombre,
+      tipoNegocio: tipo,
+      dueno: (d.get("dueno") || "").toString().trim().slice(0, 100),
+      tel: (d.get("tel") || "").toString().trim().slice(0, 30),
+      zona: (d.get("zona") || "").toString().trim().slice(0, 80),
+      premio: ((d.get("premio") || "").toString().trim() || TIPOS_NEGOCIO[tipo].premio).slice(0, 60),
+      regla: Math.max(4, Math.min(15, parseInt(d.get("regla"), 10) || b.regla || 10)),
+      color: color,
+      cardDesign: Object.assign({}, getCardDesign(b), {primaryColor: color}),
+      servicios: servicios,
+      setupDone: true,
+      setupAt: serverTimestamp()
+    };
+    try {
+      await updateShop(b.slug, patch);
+      setSetupPostponed(b.slug, false);
+      toast("¡Tu negocio quedó listo, " + nombre + "!");
+      renderPortal(b.slug);
+    } catch(err){ errEl.textContent = errMsg(err); }
+  });
+}
+
 async function renderPortalHome(){
   var seq = ROUTER_SEQ;
   if(isOwner){
@@ -2192,6 +2341,7 @@ async function renderPortal(slug){
 
   if(b.estado!=="activo") h+='<div class="alert red" style="margin-top:14px"><b>Servicio '+b.estado+'.</b> El dueño de NEXO debe reactivarlo desde el módulo 01 para seguir sellando.</div>';
   h += cobroBannerHTML(b, PUBLIC_META);
+  h += setupWizardHTML(b);
 
   h += '<div class="kpis">'
     + '<div class="kpi"><div class="lab">Mis clientes</div><div class="val">'+cs.length+'</div><div class="sub">En mi base de datos</div></div>'
@@ -2331,6 +2481,7 @@ function svcListHTML(b){
   return h;
 }
 function bindPortal(b){
+  bindSetupWizard(b);
   bindAccToggles();
   document.getElementById("btnLogout").addEventListener("click", logout);
   var fc=document.getElementById("formClient");
