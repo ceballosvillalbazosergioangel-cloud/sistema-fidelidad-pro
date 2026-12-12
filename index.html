@@ -343,7 +343,8 @@ if (location.hostname === "ceballosvillalbazosergioangel-cloud.github.io") {
    ============================================================ */
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
 import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, signOut,
-         createUserWithEmailAndPassword, sendPasswordResetEmail } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
+         createUserWithEmailAndPassword, sendPasswordResetEmail,
+         setPersistence, browserLocalPersistence } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
 import { getFirestore, doc, getDoc, setDoc, updateDoc, deleteDoc,
          collection, getDocs, writeBatch, serverTimestamp, Timestamp, deleteField } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
 import { getStorage, ref, uploadBytes, getDownloadURL } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-storage.js";
@@ -515,6 +516,10 @@ if (FIREBASE_CONFIGURED) {
   try {
     fbApp = initializeApp(firebaseConfig);
     auth = getAuth(fbApp);
+    /* Sesión persistente explícita: sobrevive recargas y reaperturas de
+       la app instalada, para no pedir la cuenta a cada rato. Si el
+       navegador la rechaza, se sigue con la persistencia por defecto. */
+    setPersistence(auth, browserLocalPersistence).catch(function(){});
     db = getFirestore(fbApp);
     storage = getStorage(fbApp);
   } catch (e) { firebaseError = e; }
@@ -576,6 +581,19 @@ function cardRoute(c){ return "#/tarjeta/" + c.barberia + "/" + c.codigo; }
 function qrTextPortal(b){ return fullUrl(portalRoute(b)) + " · Acceso: " + accesoOf(b); }
 function qrTextCard(c){ return fullUrl(cardRoute(c)); }
 function sealRoute(c){ return "#/sellar/" + c.barberia + "/" + c.codigo; }
+/* Barra discreta de sesión para las páginas públicas de tarjetas: si el
+   dueño de NEXO o el negocio dueño de ese slug entra a ver la página de
+   sus clientes, se le confirma que su sesión sigue activa y se le da el
+   regreso claro a su panel/portal (antes parecía que se le cerraba la
+   sesión). Para el público sin sesión no se muestra nada. */
+function sessionBarHTML(slug){
+  if(!currentUser) return "";
+  var dest = null, label = null;
+  if(isOwner){ dest = "#/admin"; label = "Volver a mi panel"; }
+  else if(myRole === "barber" && mySlug === slug){ dest = portalRoute({slug: slug}); label = "Volver a mi portal"; }
+  else return "";
+  return '<div class="card authrow" style="margin-bottom:14px;padding:12px 16px"><span class="note">Sesión activa: <b>' + esc(currentUser.email || "") + '</b></span><a class="btn small primary" href="' + dest + '">' + label + '</a></div>';
+}
 
 /* ---------- Tarjeta recordada en este teléfono (sin contraseña) ----------
    Cuando se crea o se abre una tarjeta, el teléfono recuerda qué tarjeta
@@ -2813,7 +2831,7 @@ async function renderCardsHome(slug){
         forgetMyCard(slug);
       }
     }
-    var h='<div class="hero"><h2>Tarjetas de <em>'+esc(b.nombre)+'</em> · '+esc(tipoLabel(b))+'</h2><p>Regístrate para crear tu tarjeta de sellos, o busca la que ya tienes con tu código o tu correo. Sin descargar ninguna app.</p></div>'
+    var h=sessionBarHTML(slug) + '<div class="hero"><h2>Tarjetas de <em>'+esc(b.nombre)+'</em> · '+esc(tipoLabel(b))+'</h2><p>Regístrate para crear tu tarjeta de sellos, o busca la que ya tienes con tu código o tu correo. Sin descargar ninguna app.</p></div>'
       + '<div class="grid cols2">'
       + '<form class="card" data-newcard="'+b.slug+'"><div class="sec-head" style="margin:0"><h3 style="font-size:1rem">Registrarme y crear mi tarjeta</h3></div>'
       + '<div class="form-grid c2"><label class="f">Mi nombre<input required name="nombre" placeholder="Nombre completo"></label><label class="f">Mi correo<input required type="email" name="email" placeholder="tu@correo.com" autocomplete="email"></label><label class="f">Mi teléfono<input name="tel" placeholder="55 0000 0000"></label></div>'
@@ -2956,7 +2974,7 @@ async function renderCard(slug, cod){
      en el índice por correo, se agrega ahora (sin bloquear el render). */
   if(c.email){ ensureWalletEntry(c.email, slug, cod); if(myRole === "public") saveMyEmail(normEmail(c.email)); }
   var alerts = clientAlerts(c,b);
-  var h='<div class="hero"><h2>Mi tarjeta</h2></div><div class="grid cols2">'
+  var h=sessionBarHTML(slug) + '<div class="hero"><h2>Mi tarjeta</h2></div><div class="grid cols2">'
     + '<div>' + bankCardHTML(c, b, design, "qrCard")
     + '<button class="qr-big-btn" type="button" id="btnBigQR">▦ Mostrar QR para sellar</button></div>'
     + '<div>'
