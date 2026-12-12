@@ -539,17 +539,28 @@ function waCobroLink(tel, msg){
    muestra junto a su nombre, el icono de sello de sus tarjetas y el
    premio sugerido al registrarse. Los negocios viejos no tienen el campo
    y se tratan como barbería. El icono NO es un emoji decorativo: es el
-   sello que se marca en la tarjeta del cliente. */
+   sello que se marca en la tarjeta del cliente.
+   Giro e icono personalizados (`giroPersonalizado`/`iconoPersonalizado`):
+   SOLO el dueño (panel admin) puede ponerlos, para giros fuera de la
+   lista (taller, veterinaria...). Si están vacíos se usa la lista. La
+   exclusividad por zona sigue comparando el tipo de la lista. */
 var TIPOS_NEGOCIO = {
   barberia:  {label:"Barbería",     plural:"Barberías",     icono:"✂", premio:"1 corte gratis"},
   pasteleria:{label:"Pastelería",   plural:"Pastelerías",   icono:"🧁", premio:"1 pastel gratis"},
   cafeteria: {label:"Cafetería",    plural:"Cafeterías",    icono:"☕", premio:"1 café gratis"},
   unas:      {label:"Uñas",         plural:"Uñas",          icono:"💅", premio:"1 manicura gratis"},
   estetica:  {label:"Estética",     plural:"Estéticas",     icono:"✨", premio:"1 facial gratis"},
-  otro:      {label:"Otro negocio", plural:"Otros negocios",icono:"⭐", premio:"1 premio gratis"}
+  otro:      {label:"Otro giro",    plural:"Otros giros",   icono:"⭐", premio:"1 premio gratis"}
 };
 function tipoNegocioOf(b){ return TIPOS_NEGOCIO[(b && b.tipoNegocio) || "barberia"] || TIPOS_NEGOCIO.barberia; }
-function tipoLabel(b){ return tipoNegocioOf(b).label; }
+function tipoLabel(b){
+  var g = (b && typeof b.giroPersonalizado === "string") ? b.giroPersonalizado.trim() : "";
+  return g || tipoNegocioOf(b).label;
+}
+function iconoOf(b){
+  var i = (b && typeof b.iconoPersonalizado === "string") ? b.iconoPersonalizado.trim() : "";
+  return i || tipoNegocioOf(b).icono;
+}
 function tipoPluralOf(b){ return tipoNegocioOf(b).plural; }
 function tipoOptsHTML(sel){
   return Object.keys(TIPOS_NEGOCIO).map(function(k){ return '<option value="'+k+'"'+(((sel||"barberia")===k)?" selected":"")+'>'+TIPOS_NEGOCIO[k].label+'</option>'; }).join("");
@@ -909,7 +920,7 @@ function stampsHTML(c,b,light,design){
   var h='<div class="stamps" aria-label="'+c.sellos+' de '+b.regla+' sellos">';
   for(var i=1;i<=b.regla;i++){
     var full=i<=c.sellos;
-    if(full) h+='<span class="stamp full" style="background:'+accent+';border-color:'+accent+'">'+tipoNegocioOf(b).icono+'</span>';
+    if(full) h+='<span class="stamp full" style="background:'+accent+';border-color:'+accent+'">'+esc(iconoOf(b))+'</span>';
     else if(design) h+='<span class="stamp" style="color:'+design.textColor+';border-color:color-mix(in srgb,'+design.textColor+' 45%,transparent)">'+i+'</span>';
     else h+='<span class="stamp">'+i+'</span>';
   }
@@ -1030,7 +1041,7 @@ function bankStampsHTML(c, b, design){
   for(var i = 1; i <= b.regla; i++){
     if(i <= c.sellos){
       h += '<span class="bstamp full" style="background:' + accent + ';border-color:' + accent + '">'
-        + '<span class="bstamp-ico">' + tipoNegocioOf(b).icono + '</span><small>' + i + '</small></span>';
+        + '<span class="bstamp-ico">' + esc(iconoOf(b)) + '</span><small>' + i + '</small></span>';
     } else {
       h += '<span class="bstamp"><span class="bstamp-num">' + i + '</span></span>';
     }
@@ -1987,7 +1998,7 @@ async function renderAdmin(){
        de prueba); "prueba" son los activos en prueba; "suspendidos" son los
        que no están activos. Igual que los KPIs del panel. */
     var estadoFiltro = b.estado !== "activo" ? "suspendidos" : (b.plan === "prueba" ? "prueba" : "activos");
-    var haystack = normStr(b.nombre + " " + b.dueno + " " + b.slug + " " + (b.zona || "") + " " + (b.tel || "") + " " + (b.correo || ""));
+    var haystack = normStr(b.nombre + " " + b.dueno + " " + b.slug + " " + (b.zona || "") + " " + (b.tel || "") + " " + (b.correo || "") + " " + tipoLabel(b));
     var shopKey = "shop:" + b.slug;
     h += '<article class="card acc' + (accIsOpen(shopKey, false) ? " open" : "") + '" data-shopcard data-search="' + esc(haystack) + '" data-tipo="' + (b.tipoNegocio || "barberia") + '" data-estado="' + estadoFiltro + '">'
       + accHead(shopKey, false, '<span class="acc-titles"><span class="acc-title">' + esc(b.nombre) + '</span><span class="acc-sub">' + esc(b.dueno) + '</span></span><span class="acc-sum"><span class="pill" style="background:var(--surface2)">' + esc(tipoLabel(b)) + '</span><span class="pill" style="background:var(--surface2)">' + planInfo(b.plan).name + ' · ' + money(precioMensual(b)) + '/mes</span>' + (b.plan === "prueba" && b.trialEndsAt ? '<span class="pill" style="background:var(--surface2)">Prueba hasta: ' + esc(fmtDate(b.trialEndsAt)) + '</span>' : '') + estadoPill(b) + '</span>')
@@ -2004,6 +2015,8 @@ async function renderAdmin(){
       + '<label class="f">Correo de contacto<input name="correo" type="email" maxlength="100" value="'+esc(b.correo||"")+'" placeholder="correo@negocio.com"></label>'
       + '<label class="f">Plan<select name="plan">'+planOptsHTML+'</select></label>'
       + '<label class="f">Tipo de negocio<select name="tipoNegocio">'+tipoOptsEditHTML+'</select></label>'
+      + '<label class="f">Giro personalizado (solo tú)<input name="giroPersonalizado" maxlength="40" value="'+esc(b.giroPersonalizado||"")+'" placeholder="Ej. Taller mecánico, Veterinaria"><span>Solo tú puedes cambiarlo; si lo dejas vacío se usa el giro de la lista.</span></label>'
+      + '<label class="f">Emoji de sus tarjetas (solo tú)<input name="iconoPersonalizado" maxlength="8" value="'+esc(b.iconoPersonalizado||"")+'" placeholder="Ej. 🔧 🐾"><span>Solo tú puedes cambiarlo; si lo dejas vacío se usa el emoji de la lista.</span></label>'
       + '<label class="f">Precio mensual (MXN)<input name="precioMensual" type="number" min="0" step="1" value="'+precioMensual(b)+'"><span>Lo que realmente paga al mes.</span></label>'
       + '<label class="f">Días de prueba gratis<input name="trialDias" type="number" min="1" max="90" value="'+trialDiasOf(b)+'"></label>'
       + '<label class="f">Día de pago (1–31)<input name="diaPago" type="number" min="1" max="31" value="'+(b.diaPago||"")+'" placeholder="Sin definir"></label>'
@@ -2155,6 +2168,8 @@ function bindAdmin(){
         correo:correo,
         plan:plan,
         tipoNegocio:tipoNegocio,
+        giroPersonalizado:(d.get("giroPersonalizado")||"").toString().trim().slice(0,40),
+        iconoPersonalizado:(d.get("iconoPersonalizado")||"").toString().trim().slice(0,8),
         precioMensual: numField(d, "precioMensual", planInfo(plan).price, 0, 100000),
         trialDias:trialDias,
         diaPago: diaPagoRaw === "" ? null : numField(d, "diaPago", null, 1, 31),
