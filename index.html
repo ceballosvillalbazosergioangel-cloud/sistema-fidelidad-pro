@@ -434,7 +434,10 @@ function trialInfo(b, meta){
 /* Banner de cobro en el portal del negocio en prueba. Solo $199/mes. */
 function cobroBannerHTML(b, meta){
   var t = trialInfo(b, meta); if(!t) return "";
-  var btn = '<div class="btn-row" style="margin-top:10px"><a class="btn primary small" href="' + esc(linkPagoOf(meta)) + '" target="_blank" rel="noopener">Activar mi plan $199/mes</a></div>';
+  var waAlt = waCobroLink("5580774109", "Hola, soy de " + (b.nombre || "mi negocio") + " y quiero activar mi plan NEXO de $199/mes pagando en efectivo o transferencia.");
+  var btn = '<div class="btn-row" style="margin-top:10px"><a class="btn primary small" href="' + esc(linkPagoOf(meta)) + '" target="_blank" rel="noopener">Domiciliar mi pago $199/mes</a>'
+    + (waAlt ? '<a class="btn small" href="' + esc(waAlt) + '" target="_blank" rel="noopener">Pagar en efectivo o transferencia</a>' : '')
+    + '</div><p class="note" style="margin-top:8px">El pago domiciliado se hace con tarjeta en Mercado Pago (puedes crear tu cuenta gratis ahí mismo). ¿No tienes Mercado Pago? Paga en efectivo o transferencia por WhatsApp.</p>';
   if(t.pausado) return '<div class="alert red" style="margin-top:14px"><b>Servicio pausado:</b> activa tu plan para seguir sellando.' + btn + '</div>';
   if(t.vencida){
     var extra = (meta && meta.pausaAuto === true) ? ' Tu servicio se pausará si no activas tu plan.' : '';
