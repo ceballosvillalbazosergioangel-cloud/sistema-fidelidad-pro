@@ -1676,10 +1676,8 @@ async function renderAdmin(){
   var premios = ALLCLIENTS.filter(function(c){var b=shopBySlug(c.barberia);return b && c.sellos>=b.regla;}).length;
   var riesgo = ALLCLIENTS.filter(function(c){return c.dias>=28;}).length;
 
-  var h = '<div class="hero"><h2>Tu panel. <em>Tú mandas</em> en todo NEXO.</h2>'
-    + '<p>Desde aquí das de alta negocios, controlas planes, pagos y estados de servicio. Al crear un negocio, NEXO genera automáticamente su portal (módulo 02) y la página de tarjetas de sus clientes (módulo 03), cada una con su ruta y su QR.</p>'
-    + '<div class="flow"><span><b>01</b> Creas el negocio</span><span><b>02</b> Se genera su portal + QR</span><span><b>03</b> Sus clientes ven su tarjeta</span></div>'
-    + '<div class="authrow" style="margin-top:14px"><span class="note">Sesión: <b>' + esc(currentUser.email || "") + '</b> · Los datos se guardan en Firebase en tiempo real.</span><button class="btn small" id="btnLogout">Cerrar sesión</button></div></div>';
+  var h = '<div class="hero" style="padding-bottom:6px"><h2>Panel del dueño</h2>'
+    + '<div class="authrow" style="margin-top:14px"><span class="note">Sesión: <b>' + esc(currentUser.email || "") + '</b></span><button class="btn small" id="btnLogout">Cerrar sesión</button></div></div>';
 
   if(hasDemo) h += '<div class="alert gold" style="margin-top:16px;display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap"><span><b>Datos de ejemplo:</b> los 3 negocios y 6 clientes precargados son de demostración, para que veas cómo se ve NEXO lleno.</span><button class="btn small" data-wipe="1">Borrar ejemplos y empezar limpio</button></div>';
 
