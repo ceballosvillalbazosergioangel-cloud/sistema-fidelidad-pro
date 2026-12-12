@@ -346,7 +346,7 @@ import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, signOut,
          createUserWithEmailAndPassword, sendPasswordResetEmail,
          setPersistence, browserLocalPersistence } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
 import { getFirestore, doc, getDoc, setDoc, updateDoc, deleteDoc,
-         collection, getDocs, writeBatch, serverTimestamp, Timestamp, deleteField } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
+         collection, getDocs, addDoc, query, orderBy, limit, writeBatch, serverTimestamp, Timestamp, deleteField } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
 import { getStorage, ref, uploadBytes, getDownloadURL } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-storage.js";
 
 /* ---------- CONFIGURACIÓN DE FIREBASE ---------- */
@@ -377,6 +377,18 @@ const FIREBASE_CONFIGURED = firebaseConfig.apiKey !== "TU_API_KEY"
    true y publicar las reglas de Storage (storage.rules). */
 var STORAGE_ENABLED = false;
 
+/* ---------- Notificaciones push (FCM) ----------
+   FASE 1: el cliente puede activar notificaciones en su tarjeta/wallet
+   y el negocio puede dejar mensajes en cola desde su portal. El ENVÍO
+   necesita un servidor (Cloud Function, ver NOTIFICACIONES.md) y la
+   clave pública Web Push (VAPID) del proyecto.
+   PARA ACTIVAR: Firebase Console → Configuración del proyecto →
+   Cloud Messaging → Configuración web → Generar par de claves, y pegar
+   la clave pública aquí abajo. Mientras esté vacía, el botón del
+   cliente NO aparece y la app se comporta igual que hoy. */
+var VAPID_KEY = "BJ90FjopjGjZa335Palv_yN1EcLEcJM-DIJ29AvqCY67yCPdCPvu-Dk2SmJJzTdGzjaHdH5V0TTDuYTLcfFYNfE"; /* ← PEGAR AQUÍ la clave pública VAPID (Web Push) */
+function pushConfigured(){ return typeof VAPID_KEY === "string" && VAPID_KEY.trim().length > 20; }
+
 var PLANS = {
   prueba:       {name:"Prueba gratis", price:0},
   normal:       {name:"Normal",        price:199},
@@ -391,6 +403,11 @@ var PLANS = {
 };
 /* Nombre y precio base de un plan, viejo o nuevo. */
 function planInfo(plan){ return PLANS[plan] || {name: (plan || "Sin plan"), price: 0}; }
+/* Beneficios Premium (decisión de Sergio, 2026-12-12): notificaciones
+   push a clientes y foto de fondo en la tarjeta van incluidos en
+   Premium ($249) y en Personalizado (el dueño decide el precio, así
+   que también los incluye). Prueba, Normal y planes viejos NO. */
+function esPremium(b){ return !!b && (b.plan === "premium" || b.plan === "personalizado"); }
 /* Lo que realmente paga el negocio al mes. Si ya tiene precioMensual
    guardado, ese manda; si no (negocios viejos), se usa el precio base
    de su plan. Así el MRR nunca se rompe por falta del campo. */
@@ -609,6 +626,112 @@ function forgetMyCard(slug){ try { var m = getMyCards(); delete m[slug]; localSt
 var MY_EMAIL_KEY = "sfp_mi_correo";
 function getMyEmail(){ try { return localStorage.getItem(MY_EMAIL_KEY) || ""; } catch(e){ return ""; } }
 function saveMyEmail(email){ try { if(email) localStorage.setItem(MY_EMAIL_KEY, email); } catch(e){} }
+/* ---------- Notificaciones push: registro del dispositivo ----------
+   El permiso se pide SOLO cuando el cliente toca "Activar
+   notificaciones" en su tarjeta o wallet, nunca al cargar la página.
+   Si deniega, no se insiste (el navegador ya no vuelve a preguntar).
+   El token FCM se guarda en barbershops/{slug}/pushTokens/{hash}:
+   subcolección por negocio porque un mismo teléfono puede tener
+   tarjetas en varios negocios y cada negocio solo debe ver los
+   tokens de SUS clientes. El ID es el hash SHA-256 del token para
+   que el mismo dispositivo no se duplique al reactivar.
+   firebase-messaging se importa dinámicamente al tocar el botón:
+   con VAPID vacía ni siquiera se descarga ese módulo. */
+function pushSupported(){
+  return pushConfigured() && "Notification" in window && "serviceWorker" in navigator && "PushManager" in window;
+}
+function pushPlatform(){
+  var ua = navigator.userAgent || "";
+  var plat = /iPhone|iPad|iPod/i.test(ua) ? "iOS" : (/Android/i.test(ua) ? "Android" : "web");
+  var standalone = (window.matchMedia && window.matchMedia("(display-mode: standalone)").matches) || navigator.standalone === true;
+  return plat + (standalone ? " · app instalada" : " · navegador");
+}
+async function pushTokenId(token){
+  try {
+    var buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(token));
+    return Array.from(new Uint8Array(buf)).map(function(x){ return x.toString(16).padStart(2, "0"); }).join("");
+  } catch(e){
+    /* Sin crypto.subtle (contexto no seguro): ID derivado simple. */
+    var h = 0; for(var i=0;i<token.length;i++){ h = ((h << 5) - h + token.charCodeAt(i)) | 0; }
+    return "tok" + Math.abs(h) + "-" + token.length;
+  }
+}
+async function savePushToken(card, token){
+  var id = await pushTokenId(token);
+  await setDoc(doc(db, "barbershops", card.slug, "pushTokens", id), {
+    slug: card.slug,
+    codigo: card.codigo,
+    email: normEmail(card.email),
+    token: token,
+    plataforma: pushPlatform(),
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp()
+  }, {merge: true});
+}
+var pushForegroundWired = false;
+async function getPushToken(){
+  var mod = await import("https://www.gstatic.com/firebasejs/10.14.1/firebase-messaging.js");
+  if(mod.isSupported && !(await mod.isSupported())) throw new Error("Este navegador no soporta notificaciones push.");
+  var messaging = mod.getMessaging(fbApp);
+  /* Se pasa el registro del sw.js existente: NO hace falta un
+     firebase-messaging-sw.js aparte (ver NOTIFICACIONES.md). */
+  var reg = await navigator.serviceWorker.ready;
+  var token = await mod.getToken(messaging, {vapidKey: VAPID_KEY.trim(), serviceWorkerRegistration: reg});
+  if(!token) throw new Error("No se pudo registrar este dispositivo.");
+  if(!pushForegroundWired){
+    pushForegroundWired = true;
+    /* Con la app abierta, el push llega aquí en vez de a la bandeja. */
+    mod.onMessage(messaging, function(payload){
+      var d = (payload && payload.data) || {};
+      var n = (payload && payload.notification) || {};
+      toast((d.title || n.title || "NEXO") + ((d.body || n.body) ? " · " + (d.body || n.body) : ""));
+    });
+  }
+  return token;
+}
+/* cards: [{slug, codigo, email}] — en la tarjeta es una; en la wallet,
+   todas las del cliente, para que cada negocio le pueda avisar. */
+async function enablePush(cards){
+  cards = (cards || []).filter(function(c){ return c.premium === true; });
+  if(!cards.length) return false;
+  if(!pushSupported()){ toast("Las notificaciones aún no están disponibles."); return false; }
+  var perm = await Notification.requestPermission();
+  if(perm !== "granted"){ toast("Sin permiso no podemos avisarte. Puedes activarlo en los ajustes de tu navegador."); return false; }
+  var token = await getPushToken();
+  for(var i=0;i<cards.length;i++) await savePushToken(cards[i], token);
+  return true;
+}
+/* Si el permiso ya estaba dado, refresca el token en silencio al abrir
+   la tarjeta/wallet (los tokens rotan; sin esto dejarían de llegar). */
+function refreshPushToken(cards){
+  cards = (cards || []).filter(function(c){ return c.premium === true; });
+  if(!pushSupported() || Notification.permission !== "granted" || !cards.length) return;
+  getPushToken().then(function(token){
+    cards.forEach(function(c){ savePushToken(c, token).catch(function(){}); });
+  }).catch(function(){});
+}
+function pushButtonHTML(){
+  if(!pushSupported()) return "";
+  if(Notification.permission === "denied") return "";
+  if(Notification.permission === "granted")
+    return '<div class="card" style="margin-top:12px"><p class="biz-name">Notificaciones activadas</p>'
+      + '<p class="note" style="margin-top:6px">Te avisaremos cuando estés cerca de tu premio o haya algo para ti.</p></div>';
+  return '<div class="card" style="margin-top:12px"><p class="biz-name">¿Te avisamos?</p>'
+    + '<p class="note" style="margin-top:6px">Activa las notificaciones y te avisamos cuando te falte poco para tu premio o haya una promo para ti.</p>'
+    + '<div class="btn-row"><button class="btn primary" type="button" data-push-enable="1">Activar notificaciones</button></div></div>';
+}
+function bindPushButton(cards){
+  var btn = document.querySelector("[data-push-enable]");
+  if(!btn) return;
+  btn.addEventListener("click", async function(){
+    btn.disabled = true;
+    try {
+      if(await enablePush(cards)){ toast("Notificaciones activadas"); btn.closest(".card").outerHTML = pushButtonHTML(); }
+      else btn.disabled = false;
+    } catch(err){ btn.disabled = false; toast(errMsg(err)); }
+  });
+}
+
 
 /* ---------- Utilidades (iguales que la versión original) ---------- */
 function slugify(s){ return s.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"").replace(/[^a-z0-9]+/g,"-").replace(/^-+|-+$/g,""); }
@@ -1523,7 +1646,7 @@ async function renderRegistroBarbero(){
       + '<label class="f">Teléfono / WhatsApp<input name="tel" placeholder="55 0000 0000"></label>'
       + '<label class="f">Tu correo<input required name="correo" type="email" placeholder="correo@minegocio.mx"' + (currentUser ? ' value="' + esc(currentUser.email || "") + '" readonly' : '') + '></label>'
       + (currentUser ? '' : '<label class="f">Contraseña (mín. 6 caracteres)<input required name="password" type="password" minlength="6" placeholder="••••••••"></label>')
-      + '<label class="f">Plan<select name="plan"><option value="prueba">Prueba gratis</option><option value="normal" selected>Normal — $199/mes</option></select><span>El plan Premium ($249/mes, con exclusividad en tu zona) lo asigna el dueño desde su panel.</span></label>'
+      + '<label class="f">Plan<select name="plan"><option value="prueba">Prueba gratis</option><option value="normal" selected>Normal — $199/mes</option></select><span>El plan Premium ($249/mes, con exclusividad en tu zona, notificaciones a tus clientes y foto de fondo en tu tarjeta) lo asigna el dueño desde su panel.</span></label>'
       + '<label class="f">Sellos para el premio<input name="regla" type="number" min="4" max="15" value="10"></label>'
       + '<label class="f">Premio<input name="premio" value="1 corte gratis"></label>'
       + '<label class="f">Color de tu marca<input name="color" type="color" value="#a97e12"></label>'
@@ -1790,7 +1913,7 @@ async function renderAdmin(){
     + '<label class="f">Sellos para el premio<input name="regla" type="number" min="4" max="15" value="10"></label>'
     + '<label class="f">Premio<input name="premio" value="1 corte gratis"></label>'
     + '<label class="f">Color de su marca<input name="color" type="color" value="#a97e12"></label>'
-    + '</div><label class="checkrow"><input type="checkbox" name="exclusivo"> Exclusiva en su zona <span class="note">(beneficio del plan Premium)</span></label>'
+    + '</div><label class="checkrow"><input type="checkbox" name="exclusivo"> Exclusiva en su zona <span class="note">(Premium: exclusividad, notificaciones a tus clientes y foto de fondo en tu tarjeta)</span></label>'
     + '<div class="btn-row"><button class="btn primary" type="submit">Crear negocio y generar sus módulos</button></div></form></div></div>';
 
   /* --- Negocios generados --- */
@@ -1838,7 +1961,7 @@ async function renderAdmin(){
       + '<label class="f">Sellos para el premio<input name="regla" type="number" min="4" max="15" value="'+b.regla+'"></label>'
       + '<label class="f">Premio<input name="premio" value="'+esc(b.premio)+'"></label>'
       + '<label class="f">Color de su marca<input name="color" type="color" value="'+b.color+'"></label>'
-      + '</div><label class="checkrow"><input type="checkbox" name="exclusivo"'+(b.exclusivo===true?" checked":"")+'> Exclusiva en su zona <span class="note">(beneficio del plan Premium)</span></label>'
+      + '</div><label class="checkrow"><input type="checkbox" name="exclusivo"'+(b.exclusivo===true?" checked":"")+'> Exclusiva en su zona <span class="note">(Premium: exclusividad, notificaciones a tus clientes y foto de fondo en tu tarjeta)</span></label>'
       + '<div class="btn-row"><button class="btn primary small" type="submit">Guardar cambios</button></div></form>'
       + '<div class="stat-mini"><div><b>'+cs.length+'</b><span>Clientes</span></div><div><b>'+b.regla+'</b><span>Sellos = premio</span></div><div><b>'+esc(b.premio)+'</b><span>Premio</span></div></div>'
       + '<div class="links-box">'
@@ -1883,9 +2006,9 @@ async function renderAdmin(){
   h += '<div class="acc sec' + (accIsOpen("precios", false) ? " open" : "") + '">' + accHead("precios", false, '<span class="acc-titles"><span class="acc-title">Cuánto cobrar por negocio</span><span class="acc-sub">Precios de mercado en México, en pesos</span></span><span class="acc-sum"><span class="pill" style="background:var(--surface2)">Prueba $0 · Normal $199 · Premium $249</span></span>')
     + '<div class="acc-body"><div class="grid cols3">'
     + '<div class="card"><p class="biz-name">Prueba gratis</p><p class="biz-meta">Sin pagar, para que lo pruebe</p><div class="kpi" style="box-shadow:none;border:none;padding:10px 0 0"><div class="val">$0</div></div><p class="note">Tú eliges cuántos días dura su prueba (por defecto ' + OWNER_DEFAULTS.trialDiasDefault + ' días, se cambia en Ajustes del dueño).</p></div>'
-    + '<div class="card" style="border-color:var(--brass)"><p class="biz-name">Normal · recomendado</p><p class="biz-meta">El plan normal de venta</p><div class="kpi" style="box-shadow:none;border:none;padding:10px 0 0"><div class="val">$199<span style="font-size:.9rem;color:var(--muted)">/mes</span></div></div><p class="note">Todo incluido: portal, tarjetas, sellos, referidos, menú y diseño. Un servicio promedio cuesta $180–$190: con 2 visitas extra al mes, el negocio ya lo pagó.</p></div>'
-    + '<div class="card"><p class="biz-name">Premium</p><p class="biz-meta">Normal + exclusividad en su zona</p><div class="kpi" style="box-shadow:none;border:none;padding:10px 0 0"><div class="val">$249<span style="font-size:.9rem;color:var(--muted)">/mes</span></div></div><p class="note">Todo lo del Normal y además es el único negocio de su tipo con NEXO en su zona. Márcalo como “Exclusiva en su zona” en su editor.</p></div>'
-    + '<div class="card"><p class="biz-name">Personalizado</p><p class="biz-meta">Precio de amigos</p><div class="kpi" style="box-shadow:none;border:none;padding:10px 0 0"><div class="val">Tú eliges</div></div><p class="note">Ponle el precio mensual que quieras a ese negocio, desde su editor. El MRR suma lo que realmente paga cada uno.</p></div>'
+    + '<div class="card" style="border-color:var(--brass)"><p class="biz-name">Normal · recomendado</p><p class="biz-meta">El plan normal de venta</p><div class="kpi" style="box-shadow:none;border:none;padding:10px 0 0"><div class="val">$199<span style="font-size:.9rem;color:var(--muted)">/mes</span></div></div><p class="note">Portal, tarjetas, sellos, referidos, menú y diseño de tu tarjeta. Las notificaciones a tus clientes y la foto de fondo van en Premium. Un servicio promedio cuesta $180–$190: con 2 visitas extra al mes, el negocio ya lo pagó.</p></div>'
+    + '<div class="card"><p class="biz-name">Premium</p><p class="biz-meta">Normal + exclusividad, notificaciones y foto de fondo</p><div class="kpi" style="box-shadow:none;border:none;padding:10px 0 0"><div class="val">$249<span style="font-size:.9rem;color:var(--muted)">/mes</span></div></div><p class="note">Todo lo del Normal y además: es el único negocio de su tipo con NEXO en su zona, puede mandar notificaciones push a sus clientes y poner foto de fondo en su tarjeta. Márcalo como “Exclusiva en su zona” en su editor.</p></div>'
+    + '<div class="card"><p class="biz-name">Personalizado</p><p class="biz-meta">Precio de amigos</p><div class="kpi" style="box-shadow:none;border:none;padding:10px 0 0"><div class="val">Tú eliges</div></div><p class="note">Incluye los beneficios Premium (notificaciones y foto de fondo). Ponle el precio mensual que quieras a ese negocio, desde su editor. El MRR suma lo que realmente paga cada uno.</p></div>'
     + '</div>'
     + '<div class="card" style="margin-top:12px"><p class="biz-name">Tu calculadora (con el plan Normal, $199)</p><div class="stat-mini" style="border:none;margin-top:6px">'
     + '<div><b>10 negocios</b><span>$1,990 / mes</span></div><div><b>30 negocios</b><span>$5,970 / mes</span></div><div><b>50 negocios</b><span>$9,950 / mes</span></div><div><b>100 negocios</b><span>$19,900 / mes</span></div></div>'
@@ -2407,15 +2530,29 @@ async function renderPortal(slug){
 
   /* Diseño de tarjeta (solo el dueño de este negocio y el dueño de NEXO) */
   var design = getCardDesign(b);
-  /* Tarjeta de subida de imagen de fondo: solo se muestra si Storage está
-     activado (ver STORAGE_ENABLED). Sin bucket, el botón fallaría al subir. */
-  var bgCardHTML = '<div class="card"><div class="sec-head" style="margin:0"><h3 style="font-size:1rem">Imagen de fondo de mi tarjeta</h3></div>'
-    + '<p class="note">Sube una foto o imagen (JPG o PNG, máx. 2 MB). Se muestra detrás de tus sellos con un velo oscuro para que todo se lea bien. Si no subes nada, queda tu color de siempre.</p>'
-    + (b.cardBgUrl ? '<div class="qr-wrap" style="margin-top:10px"><img src="'+esc(b.cardBgUrl)+'" alt="Fondo actual de la tarjeta" style="max-width:220px;border-radius:10px"><span class="cap">Tu imagen actual</span></div>' : '')
-    + '<div class="btn-row"><label class="btn brass" for="cardBgFile" style="cursor:pointer">Elegir imagen…</label>'
-    + (b.cardBgUrl ? '<button class="btn danger small" id="btnRemoveBg" type="button">Quitar imagen</button>' : '')
-    + '</div><input type="file" id="cardBgFile" accept="image/jpeg,image/png,image/webp" style="display:none">'
-    + '<p class="note" id="cardBgStatus"></p></div>';
+  /* Foto de fondo de la tarjeta: beneficio Premium. Para Premium la
+     subida depende de Storage (STORAGE_ENABLED; sin bucket el botón
+     fallaría al subir, así que se muestra "en preparación"). Para
+     Prueba/Normal se muestra bloqueada con el upsell, sin subida. */
+  var bgCardHTML;
+  if(esPremium(b) && STORAGE_ENABLED){
+    bgCardHTML = '<div class="card"><div class="sec-head" style="margin:0"><h3 style="font-size:1rem">Imagen de fondo de mi tarjeta</h3></div>'
+      + '<p class="note">Incluido en tu plan Premium. Sube una foto o imagen (JPG o PNG, máx. 2 MB). Se muestra detrás de tus sellos con un velo oscuro para que todo se lea bien. Si no subes nada, queda tu color de siempre.</p>'
+      + (b.cardBgUrl ? '<div class="qr-wrap" style="margin-top:10px"><img src="'+esc(b.cardBgUrl)+'" alt="Fondo actual de la tarjeta" style="max-width:220px;border-radius:10px"><span class="cap">Tu imagen actual</span></div>' : '')
+      + '<div class="btn-row"><label class="btn brass" for="cardBgFile" style="cursor:pointer">Elegir imagen…</label>'
+      + (b.cardBgUrl ? '<button class="btn danger small" id="btnRemoveBg" type="button">Quitar imagen</button>' : '')
+      + '</div><input type="file" id="cardBgFile" accept="image/jpeg,image/png,image/webp" style="display:none">'
+      + '<p class="note" id="cardBgStatus"></p></div>';
+  } else if(esPremium(b)){
+    bgCardHTML = '<div class="card"><div class="sec-head" style="margin:0"><h3 style="font-size:1rem">Imagen de fondo de mi tarjeta</h3></div>'
+      + '<p class="note">Incluido en tu plan Premium: una foto de fondo detrás de tus sellos, con un velo oscuro para que todo se lea bien. Esta parte está <b>en preparación</b> y se activa muy pronto; tu tarjeta sigue con tu color de siempre mientras tanto.</p>'
+      + (b.cardBgUrl ? '<div class="qr-wrap" style="margin-top:10px"><img src="'+esc(b.cardBgUrl)+'" alt="Fondo actual de la tarjeta" style="max-width:220px;border-radius:10px"><span class="cap">Tu imagen actual</span></div>'
+          + '<div class="btn-row"><button class="btn danger small" id="btnRemoveBg" type="button">Quitar imagen</button></div>' : '')
+      + '</div>';
+  } else {
+    bgCardHTML = '<div class="card"><div class="sec-head" style="margin:0"><h3 style="font-size:1rem">Foto de fondo en tu tarjeta</h3></div>'
+      + '<p class="note">Pon una foto de tu negocio detrás de los sellos de tu tarjeta. Incluido en <b>Premium $249/mes</b>, junto con notificaciones a tus clientes y exclusividad en tu zona. Tu plan actual no lo incluye.</p></div>';
+  }
   h += '<div class="acc sec' + (accIsOpen("diseno", false) ? " open" : "") + '">' + accHead("diseno", false, '<span class="acc-titles"><span class="acc-title">Diseño de mi tarjeta</span><span class="acc-sub">Así la ven tus clientes · se guarda en tu negocio</span></span>')
     + '<div class="acc-body"><div class="grid cols2"><form class="card" id="formCardDesign">'
     + '<div class="sec-head" style="margin:0"><h3 style="font-size:1rem">Temas de un toque</h3></div>'
@@ -2442,8 +2579,47 @@ async function renderPortal(slug){
     + '<div class="btn-row"><button class="btn primary" type="submit">Guardar diseño</button></div>'
     + '<p class="note">Al guardar, el color principal también se usa en el resto de tu portal. El menú solo se muestra en la tarjeta si activas la casilla.</p>'
     + '</form>'
-    + (STORAGE_ENABLED ? bgCardHTML : '')
+    + bgCardHTML
     + '<div class="card"><div class="sec-head" style="margin:0"><h3 style="font-size:1rem">Vista previa en vivo</h3></div><div id="designPreview" style="margin-top:12px"></div></div></div></div></div>';
+
+  /* Notificaciones push: beneficio Premium. Solo Premium redacta y
+     deja el mensaje en cola (el envío real se activa al conectar el
+     servidor; mientras tanto queda "en cola", sin fingir envío).
+     Prueba/Normal ven la sección bloqueada con el upsell, sin
+     formulario ni cola. Las reglas también lo exigen al crear. */
+  if(esPremium(b)){
+  var audCounts = {
+    todos: cs.length,
+    casi_premio: cs.filter(function(c){ return c.sellos === b.regla - 1; }).length,
+    premio_listo: cs.filter(function(c){ return c.sellos >= b.regla; }).length,
+    inactivos: cs.filter(function(c){ return c.dias >= 28; }).length
+  };
+  h += '<div class="acc sec' + (accIsOpen("notificaciones", false) ? " open" : "") + '">' + accHead("notificaciones", false, '<span class="acc-titles"><span class="acc-title">Notificaciones a mis clientes</span><span class="acc-sub">Avisos push para que vuelvan · ' + (pushConfigured() ? 'registro de dispositivos activo' : 'en preparación') + '</span></span>')
+    + '<div class="acc-body"><form class="card" id="formNotif">'
+    + '<p class="note">Escribe un aviso para tus clientes: los que activaron notificaciones en su tarjeta lo recibirán en su teléfono. '
+    + (pushConfigured()
+        ? 'El mensaje queda <b>en cola</b> y se envía al conectar el servidor de envío de NEXO.'
+        : 'Esta función está <b>en preparación</b>: tu mensaje queda guardado <b>en cola</b> y se enviará cuando NEXO conecte el servidor de envío. Todavía no llega a los teléfonos.')
+    + '</p>'
+    + '<label class="f" style="margin-top:10px">Título<input required name="titulo" maxlength="80" placeholder="Ej. Te falta 1 sello"></label>'
+    + '<label class="f">Mensaje<textarea required name="mensaje" maxlength="240" rows="3" placeholder="Ej. Ven esta semana y completa tu tarjeta para tu premio."></textarea></label>'
+    + '<label class="f">Enviar a<select name="audiencia">'
+    + '<option value="todos">Todos mis clientes (' + audCounts.todos + ')</option>'
+    + '<option value="casi_premio">A 1 sello del premio (' + audCounts.casi_premio + ')</option>'
+    + '<option value="premio_listo">Con premio listo por canjear (' + audCounts.premio_listo + ')</option>'
+    + '<option value="inactivos">Inactivos, +28 días sin venir (' + audCounts.inactivos + ')</option>'
+    + '</select></label>'
+    + '<div class="btn-row"><button class="btn primary" type="submit">Dejar en cola</button></div>'
+    + '<p class="note" id="notifStatus"></p></form>'
+    + '<div class="card" style="margin-top:12px"><div class="sec-head" style="margin:0"><h3 style="font-size:1rem">Mensajes en cola</h3></div><div id="notifQueue"><div class="empty">Cargando…</div></div></div>'
+    + '</div></div>';
+  } else {
+    h += '<div class="acc sec' + (accIsOpen("notificaciones", false) ? " open" : "") + '">' + accHead("notificaciones", false, '<span class="acc-titles"><span class="acc-title">Notificaciones a tus clientes</span><span class="acc-sub">Incluido en Premium $249/mes</span></span>')
+      + '<div class="acc-body"><div class="card">'
+      + '<p class="biz-name">Notificaciones a tus clientes — incluido en Premium $249/mes</p>'
+      + '<p class="note" style="margin-top:8px">Manda avisos push al teléfono de tus clientes para que vuelvan: cuando les falta un sello para su premio, cuando tienen un premio listo por canjear, a los que llevan semanas sin venir o una promo para todos. Tu plan actual no lo incluye; con Premium también tienes foto de fondo en tu tarjeta y exclusividad en tu zona.</p>'
+      + '</div></div></div>';
+  }
 
   /* Sellado rápido: preguntar si trajo a un amigo (apagado = sella solo) */
   h += '<div class="acc sec' + (accIsOpen("sellado", false) ? " open" : "") + '">' + accHead("sellado", false, '<span class="acc-titles"><span class="acc-title">Sellado rápido</span><span class="acc-sub">Al escanear el QR de un cliente · ' + (b.preguntarReferido === true ? 'Pregunta si trajo a un amigo' : 'El sello se suma solo') + '</span></span>')
@@ -2554,6 +2730,7 @@ function bindPortal(b){
     catch(err){ toast(errMsg(err)); chkRef.checked = !chkRef.checked; }
   });
   bindCardDesign(b);
+  bindNotificaciones(b);
 }
 function bindSvc(b){
   document.querySelectorAll("[data-delsvc]").forEach(function(btn){
@@ -2563,6 +2740,57 @@ function bindSvc(b){
       try { await updateShop(b.slug, {servicios: servicios}); SHOP.servicios=servicios; document.getElementById("svcList").innerHTML=svcListHTML(SHOP); bindSvc(b); toast("Servicio eliminado"); }
       catch(err){ toast(errMsg(err)); }
     });
+  });
+}
+
+/* ---------- Notificaciones push: cola del negocio ----------
+   Crea barbershops/{slug}/notificaciones/{id} con estado "pendiente".
+   El servidor de envío (Cloud Function, ver NOTIFICACIONES.md) tomará
+   los pendientes, filtrará la audiencia y mandará el push vía FCM.
+   Sin servidor conectado, nada se envía: la UI lo dice tal cual. */
+var AUDIENCIA_LABEL = {todos:"Todos", casi_premio:"A 1 sello del premio", premio_listo:"Premio listo", inactivos:"Inactivos +28 días"};
+var NOTIF_ESTADO_LABEL = {pendiente:"En cola", enviado:"Enviado", error:"Error al enviar"};
+async function loadNotifQueue(b){
+  var box = document.getElementById("notifQueue");
+  if(!box) return;
+  try {
+    var snap = await getDocs(query(collection(db, "barbershops", b.slug, "notificaciones"), orderBy("createdAt", "desc"), limit(10)));
+    if(snap.empty){ box.innerHTML = '<div class="empty">Todavía no hay mensajes en cola.</div>'; return; }
+    box.innerHTML = snap.docs.map(function(d){
+      var n = d.data();
+      return '<div class="svc"><span><b>' + esc(n.titulo) + '</b><div class="dt">' + esc(n.mensaje) + '</div>'
+        + '<div class="dt">' + esc(AUDIENCIA_LABEL[n.audiencia] || n.audiencia) + ' · ' + esc(fmtDate(n.createdAt)) + '</div></span>'
+        + '<span class="pill" style="background:var(--surface2)">' + esc(NOTIF_ESTADO_LABEL[n.estado] || n.estado) + '</span></div>';
+    }).join("");
+  } catch(e){
+    box.innerHTML = '<div class="empty">La cola se podrá ver cuando se publiquen las reglas de notificaciones.</div>';
+  }
+}
+function bindNotificaciones(b){
+  var f = document.getElementById("formNotif");
+  if(!f) return;
+  loadNotifQueue(b);
+  f.addEventListener("submit", async function(e){
+    e.preventDefault();
+    var d = new FormData(f);
+    var titulo = (d.get("titulo") || "").toString().trim().slice(0, 80);
+    var mensaje = (d.get("mensaje") || "").toString().trim().slice(0, 240);
+    var audiencia = (d.get("audiencia") || "todos").toString();
+    if(!titulo || !mensaje) return;
+    var st = document.getElementById("notifStatus");
+    try {
+      await addDoc(collection(db, "barbershops", b.slug, "notificaciones"), {
+        slug: b.slug, titulo: titulo, mensaje: mensaje, audiencia: audiencia,
+        estado: "pendiente", creadoPor: currentUser ? currentUser.uid : "",
+        createdAt: serverTimestamp()
+      });
+      f.reset();
+      if(st) st.textContent = "Mensaje guardado en cola. Se enviará cuando el servidor de envío esté conectado.";
+      toast("Notificación en cola");
+      loadNotifQueue(b);
+    } catch(err){
+      if(st) st.textContent = "No se pudo guardar: " + errMsg(err);
+    }
   });
 }
 /* ---------- Vista previa y guardado del diseño de tarjeta ---------- */
@@ -2779,6 +3007,7 @@ async function renderWalletView(email){
   var h = '<div class="hero"><h2>Mis <em>tarjetas</em></h2><p>' + esc(email) + ' · Toca una tarjeta para abrirla.</p></div>'
     + '<div style="max-width:430px;margin:0 auto">'
     + '<div id="walletStack"><div class="empty">Cargando tus tarjetas…</div></div>'
+    + '<div id="pushWalletBox"></div>'
     + '<div class="btn-row" style="justify-content:center;margin-top:16px"><button class="btn" type="button" id="btnWalletChange">Cambiar de correo</button><button class="btn blue" type="button" id="btnWalletCode">Entrar con código</button></div>'
     + walletFormsHTML(email, false)
     + '</div>';
@@ -2809,6 +3038,13 @@ async function renderWalletView(email){
     return;
   }
   stack.innerHTML = '<div class="wallet-stack">' + items.map(function(it, i){ return walletCardHTML(it.b, it.c, i); }).join("") + '</div>';
+  /* Notificaciones solo para negocios Premium: si ninguna tarjeta de
+     la wallet es Premium, ni botón ni registro de token. */
+  var pushCards = items.filter(function(it){ return esPremium(it.b); })
+    .map(function(it){ return {slug: it.b.slug, codigo: it.c.codigo, email: it.c.email || email, premium: true}; });
+  var pushBox = document.getElementById("pushWalletBox");
+  if(pushBox && pushCards.length){ pushBox.innerHTML = pushButtonHTML(); bindPushButton(pushCards); }
+  refreshPushToken(pushCards);
 }
 
 /* Nota: por seguridad, la lista de tarjetas de un negocio solo la ven
@@ -2981,6 +3217,7 @@ async function renderCard(slug, cod){
     + (alerts ? '<div class="card"><p class="biz-name">Tu progreso</p>'
       + '<p class="note" style="margin-top:10px">'+pct+'% del camino · '+c.visitas+' visitas en total · última visita hace '+c.dias+' días.</p>'
       + alerts + '</div>' : '')
+    + (myRole === "public" && esPremium(b) ? pushButtonHTML() : '')
     + '<div class="card acc' + (accIsOpen("opts:" + c.codigo, false) ? " open" : "") + '" style="margin-top:12px">' + accHead("opts:" + c.codigo, false, '<span class="acc-titles"><span class="acc-title">Opciones de mi tarjeta</span><span class="acc-sub">QR, enlace y más</span></span>')
     + '<div class="acc-body"><div class="btn-row"><button class="btn brass" data-dlqr="qrCard" data-name="Tarjeta-'+c.codigo+'.png">Descargar QR de mi tarjeta</button><button class="btn" data-copy="'+esc(qrTextCard(c))+'">Copiar mi enlace + código</button><a class="btn" href="#/tarjeta">Volver a tarjetas</a><button class="btn" data-forget="1">No es mi tarjeta</button></div>'
     + '<p class="note" style="margin-top:12px">Muestra el QR para sellar en caja: lo escanean con su cámara y tu sello se suma al momento.</p></div></div>'
@@ -2993,6 +3230,11 @@ async function renderCard(slug, cod){
     + '</p></div></div></div></div>';
   document.getElementById("app").innerHTML=h;
   bindAccToggles();
+  if(myRole === "public" && esPremium(b)){
+    var pushCard = [{slug: slug, codigo: cod, email: c.email || "", premium: true}];
+    bindPushButton(pushCard);
+    refreshPushToken(pushCard);
+  }
   makeQR(document.getElementById("qrCard"), fullUrl(sealRoute(c)), 200);
   var btnBigQR = document.getElementById("btnBigQR");
   if(btnBigQR) btnBigQR.addEventListener("click", function(){ showBigQR(c, b); });
