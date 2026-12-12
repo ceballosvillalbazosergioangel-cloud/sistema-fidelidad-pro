@@ -345,7 +345,7 @@ import { initializeApp } from "https://www.gstatic.com/firebasejs/10.14.1/fireba
 import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, signOut,
          createUserWithEmailAndPassword, sendPasswordResetEmail } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
 import { getFirestore, doc, getDoc, setDoc, updateDoc, deleteDoc,
-         collection, getDocs, writeBatch, serverTimestamp, Timestamp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
+         collection, getDocs, writeBatch, serverTimestamp, Timestamp, deleteField } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
 import { getStorage, ref, uploadBytes, getDownloadURL } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-storage.js";
 
 /* ---------- CONFIGURACIÓN DE FIREBASE ---------- */
@@ -570,7 +570,7 @@ function fullUrl(hash){ return PUBLIC_URL + hash; }
 function portalRoute(b){ return "#/portal/" + b.slug; }
 function cardsRoute(b){ return "#/tarjeta/" + b.slug; }
 function cardRoute(c){ return "#/tarjeta/" + c.barberia + "/" + c.codigo; }
-function qrTextPortal(b){ return fullUrl(portalRoute(b)) + " · Acceso: " + b.acceso; }
+function qrTextPortal(b){ return fullUrl(portalRoute(b)) + " · Acceso: " + accesoOf(b); }
 function qrTextCard(c){ return fullUrl(cardRoute(c)); }
 function sealRoute(c){ return "#/sellar/" + c.barberia + "/" + c.codigo; }
 
@@ -1177,6 +1177,44 @@ async function myBarberSlug(){
   return null;
 }
 
+/* ---------- Reclamo de espacios con código ("Ya tengo mi código") ----------
+   El código de acceso YA NO vive en el doc público del negocio
+   (barbershops/{slug} se lee sin login): vive en reclamos/{codigo},
+   colección privada sin list. El dueño, al abrir su panel, migra el
+   código de cada espacio suspendido sin acceso a reclamos/ y lo borra
+   del doc público. El negocio reclama su espacio desde su teléfono:
+   código + su correo + su contraseña, y un batch atómico (verificado
+   en las reglas con getAfter) marca el código usado, liga su cuenta
+   y activa el negocio en prueba. El código sirve una sola vez. */
+var CLAIM_CODES = {};
+function accesoOf(b){ return (b && (b.acceso || CLAIM_CODES[b.slug])) || "—"; }
+async function syncClaimCodes(shops){
+  CLAIM_CODES = {};
+  try {
+    var snap = await getDocs(collection(db, "reclamos"));
+    snap.docs.forEach(function(d){
+      var r = d.data();
+      if(r && r.slug && r.estado === "pendiente") CLAIM_CODES[r.slug] = d.id;
+    });
+  } catch(e){ /* reglas aún sin publicar: el panel sigue funcionando */ return; }
+  for(var i=0;i<shops.length;i++){
+    var b = shops[i];
+    if(b.estado === "activo" || b.barberUid || !b.acceso) continue;
+    try {
+      var ref = doc(db, "reclamos", b.acceso);
+      var cur = await getDoc(ref);
+      if(!cur.exists()){
+        await setDoc(ref, {slug: b.slug, estado: "pendiente", createdAt: serverTimestamp()});
+        CLAIM_CODES[b.slug] = b.acceso;
+      } else if(cur.data().slug === b.slug && cur.data().estado === "pendiente"){
+        CLAIM_CODES[b.slug] = b.acceso;
+      } else continue;
+      await updateShop(b.slug, {acceso: deleteField()});
+      delete b.acceso;
+    } catch(e){ /* si algo falla, el código se queda donde estaba */ }
+  }
+}
+
 /* ---------- Estado compartido de la vista actual ---------- */
 var SHOPS = [], ALLCLIENTS = [], SHOP = null, CLIENTS = [], SOLICITUDES = [];
 var OWNER_DEFAULTS = {trialDiasDefault: 14, diasGracia: 3, pausaAuto: false};
@@ -1283,9 +1321,8 @@ function renderHome(){
   if(myRole === "barber" && mySlug){ location.hash = portalRoute({slug: mySlug}); return; }
   var h = '<div class="hero"><div class="nexo-hero">' + nexoMark(64) + '<h2 class="nexo-word">NEXO</h2></div>'
     + '<p><b>Conectamos negocios. Creamos lealtad.</b> Tarjetas de sellos para negocios y sus clientes. Elige quién eres para entrar.</p></div>'
-    + '<div class="grid cols3">'
-    + '<article class="card"><p class="biz-name">Soy el dueño</p><p class="biz-meta">Administro todo en NEXO: los negocios, sus planes y las solicitudes.</p><div class="btn-row"><a class="btn primary" href="#/entrar">Entrar como dueño</a></div></article>'
-    + '<article class="card"><p class="biz-name">Soy un negocio</p><p class="biz-meta">Entro a mi portal para sellar tarjetas y ver a mis clientes.</p><div class="btn-row"><a class="btn primary" href="#/entrar">Entrar a mi portal</a></div><p class="note" style="margin-top:10px">¿Aún no tienes tu negocio? <a href="#/registro-negocio">Regístrate aquí</a> y el dueño aprueba tu registro.</p></article>'
+    + '<div class="grid cols2">'
+    + '<article class="card"><p class="biz-name">Soy un negocio</p><p class="biz-meta">Entro a mi portal para sellar tarjetas y ver a mis clientes.</p><div class="btn-row"><a class="btn primary" href="#/entrar">Entrar a mi portal</a></div><p class="note" style="margin-top:10px">¿Te dejaron un código? <a href="#/reclamar">Ya tengo mi código</a> y crea tu acceso desde tu teléfono.</p><p class="note" style="margin-top:6px">¿Aún no tienes tu negocio? <a href="#/registro-negocio">Regístrate aquí</a> y el dueño aprueba tu registro.</p></article>'
     + '<article class="card"><p class="biz-name">Soy cliente</p><p class="biz-meta">Veo mi tarjeta de sellos y mi premio con mi correo, sin contraseña.</p><div class="btn-row"><a class="btn primary" href="#/tarjeta">Ver mi tarjeta</a></div></article>'
     + '</div>';
   document.getElementById("app").innerHTML = h;
@@ -1305,6 +1342,7 @@ function renderUnifiedLogin(){
       + '<label class="f">Correo<input required name="email" type="email" placeholder="correo@ejemplo.com" autocomplete="username"></label>'
       + '<label class="f">Contraseña<input required name="password" type="password" placeholder="Tu contraseña" autocomplete="current-password"></label>'
       + '<div class="btn-row"><button class="btn primary" type="submit">Entrar</button></div>'
+      + '<p class="note" style="margin-top:10px">¿Te dejaron un código de tu QR? <a href="#/reclamar">Ya tengo mi código</a>: crea tu acceso desde tu teléfono.</p>'
       + '<p class="note" style="margin-top:10px">¿Tienes un negocio y aún no tienes tu portal? <a href="#/registro-negocio">Regístrate aquí</a> y el dueño aprueba tu registro.</p>'
       + '<p class="note" style="margin-top:10px"><a href="#/">Volver al inicio</a></p>'
       + '<p class="note" id="loginErr"></p></form>';
@@ -1329,6 +1367,100 @@ function renderUnifiedLogin(){
       if(s.exists() && s.data().slug){ toast("Bienvenido a tu portal"); location.hash = portalRoute({slug: s.data().slug}); return; }
       await resolveRole();
       router();
+    } catch(err){ errEl.textContent = errMsg(err); }
+  });
+}
+
+/* ================= RECLAMAR UN ESPACIO ("Ya tengo mi código") =================
+   Venta local sin desconfianza: a Sergio le dejan el QR y el código en
+   el negocio, y el dueño crea su acceso desde SU teléfono. Nadie le
+   pide su correo ni su contraseña. El código se valida contra
+   reclamos/{codigo} (sin list; un código inventado o ya usado da el
+   mismo mensaje genérico y no crea ninguna cuenta). El reclamo es un
+   batch atómico: código usado + barberAccounts ligado + negocio activo
+   en prueba; las reglas verifican las tres escrituras juntas. */
+function renderReclamar(){
+  if(isOwner){ location.hash = "#/admin"; return; }
+  if(myRole === "barber" && mySlug){ location.hash = portalRoute({slug: mySlug}); return; }
+  var h = '<div class="hero"><h2>Ya tengo <em>mi código</em></h2>'
+    + '<p>Activa tu negocio desde tu teléfono. Nadie te pide tu correo ni tu contraseña: tú creas tu acceso y solo tú sabes tu contraseña.</p>'
+    + '<div class="flow"><span><b>1</b> Escribe tu código</span><span><b>2</b> Crea tu cuenta</span><span><b>3</b> Tu negocio queda activo</span></div></div>'
+    + '<form class="card" id="formReclamar" style="max-width:520px;margin:0 auto">'
+    + '<label class="f">Código de tu QR<input required name="codigo" placeholder="Ej. ESP-5259" autocomplete="off" autocapitalize="characters" style="text-transform:uppercase"><span>Es el código que te dejaron con tu QR de mostrador.</span></label>'
+    + (currentUser
+        ? '<p class="note">Vas a activar tu negocio con tu sesión actual: <b>' + esc(currentUser.email || "") + '</b>. <button type="button" class="btn small" id="btnLogout">Usar otro correo</button></p>'
+        : '<label class="f">Tu correo<input required name="correo" type="email" placeholder="correo@minegocio.mx" autocomplete="username"></label>'
+          + '<label class="f">Crea tu contraseña (mín. 6 caracteres)<input required name="password" type="password" minlength="6" placeholder="••••••••" autocomplete="new-password"><span>Solo tú la sabes. Con este correo y contraseña entras a tu portal.</span></label>')
+    + '<div class="btn-row"><button class="btn primary" type="submit">Activar mi negocio</button></div>'
+    + '<p class="note">Tu prueba gratis de 14 días empieza hoy. Si ya tienes cuenta, <a href="#/entrar">inicia sesión</a> y vuelve aquí para reclamar tu código.</p>'
+    + '<p class="note" id="reclamoErr"></p></form>';
+  document.getElementById("app").innerHTML = h;
+  var lo = document.getElementById("btnLogout");
+  if(lo) lo.addEventListener("click", logout);
+  document.getElementById("formReclamar").addEventListener("submit", async function(e){
+    e.preventDefault();
+    var d = new FormData(e.target);
+    var errEl = document.getElementById("reclamoErr");
+    var codigo = (d.get("codigo") || "").toString().trim().toUpperCase();
+    var correo = normEmail((d.get("correo") || "").toString());
+    var password = (d.get("password") || "").toString();
+    var generico = "Ese código no es válido o ya fue usado. Revisa el código de tu QR o habla con el asesor de NEXO.";
+    errEl.textContent = "";
+    if(!/^[A-Z]{2,4}-[0-9]{4}$/.test(codigo)){ errEl.textContent = generico; return; }
+    try {
+      /* 1) Validar el código ANTES de crear ninguna cuenta: un código
+         inventado o ya usado no crea cuentas ni filtra datos. */
+      var rec = await getDoc(doc(db, "reclamos", codigo)).catch(function(){ return null; });
+      if(!rec || !rec.exists() || rec.data().estado !== "pendiente" || !rec.data().slug){ errEl.textContent = generico; return; }
+      var slug = rec.data().slug;
+      var shop = await getShop(slug);
+      if(!shop || shop.estado !== "suspendido" || shop.barberUid){ errEl.textContent = generico; return; }
+      /* 2) La cuenta la crea el propio dueño desde su teléfono. */
+      var user = currentUser;
+      if(!user){
+        if(!validEmail(correo)){ errEl.textContent = "Escribe un correo válido."; return; }
+        if(password.length < 6){ errEl.textContent = "La contraseña necesita mínimo 6 caracteres."; return; }
+        try {
+          var cred = await createUserWithEmailAndPassword(auth, correo, password);
+          user = cred.user;
+        } catch(err2){
+          if(err2 && err2.code === "auth/email-already-in-use"){
+            errEl.innerHTML = 'Ese correo ya tiene una cuenta. <a href="#/entrar">Inicia sesión</a> con tu correo y contraseña y vuelve a esta pantalla para reclamar tu código.';
+            return;
+          }
+          throw err2;
+        }
+      }
+      if((user.email || "").toLowerCase() === OWNER_EMAIL){ errEl.textContent = "Esta es la cuenta del dueño de NEXO; el código lo reclama el negocio con su propio correo."; return; }
+      var ya = await getDoc(doc(db, "barberAccounts", user.uid));
+      if(ya.exists() && ya.data().slug){
+        errEl.innerHTML = 'Tu cuenta ya tiene un negocio en NEXO. <a href="' + portalRoute({slug: ya.data().slug}) + '">Ir a mi portal</a>.';
+        return;
+      }
+      /* 3) Reclamo atómico: código usado + cuenta ligada + negocio
+         activo en prueba desde hoy. Si algo falla, no se aplica nada
+         y el código sigue vivo para reintentar. */
+      var email = normEmail(user.email);
+      var patch = {
+        estado: "activo", plan: "prueba", precioMensual: 0,
+        trialEndsAt: trialEndsAtFrom(trialDiasOf(shop)),
+        barberUid: user.uid, barberEmail: email
+      };
+      if(!shop.correo) patch.correo = email;
+      if(shop.acceso) patch.acceso = deleteField();
+      var batch = writeBatch(db);
+      batch.update(doc(db, "reclamos", codigo), {estado: "usado", uid: user.uid, claimedAt: serverTimestamp()});
+      batch.set(doc(db, "barberAccounts", user.uid), {slug: slug, email: email, reclamo: codigo, createdAt: serverTimestamp()});
+      batch.update(doc(db, "barbershops", slug), patch);
+      try {
+        await batch.commit();
+      } catch(err3){
+        errEl.textContent = generico + " Tu cuenta quedó creada: puedes reintentar con el código correcto sin volver a registrarte.";
+        return;
+      }
+      roleCacheUid = null; myRole = "barber"; mySlug = slug;
+      toast("¡Tu negocio quedó activo! Tu prueba gratis empieza hoy");
+      location.hash = portalRoute({slug: slug});
     } catch(err){ errEl.textContent = errMsg(err); }
   });
 }
@@ -1514,6 +1646,8 @@ async function renderAdmin(){
   await ensureSeed();
   SHOPS = await listShops();
   if(seq !== ROUTER_SEQ) return;
+  await syncClaimCodes(SHOPS);
+  if(seq !== ROUTER_SEQ) return;
   ALLCLIENTS = await getAllClients(SHOPS);
   if(seq !== ROUTER_SEQ) return;
   SOLICITUDES = await getSolicitudes();
@@ -1691,7 +1825,7 @@ async function renderAdmin(){
       + '<div class="links-box">'
       + '<div class="row"><span class="lab">Portal del negocio</span><span class="mono">'+esc(fullUrl(portalRoute(b)))+'</span></div>'
       + '<div class="row"><span class="lab">Tarjetas de sus clientes</span><span class="mono">'+esc(fullUrl(cardsRoute(b)))+'</span></div>'
-      + '<div class="row"><span class="lab">Código de acceso del portal</span><span class="mono">'+b.acceso+'</span></div>'
+      + '<div class="row"><span class="lab">Código de reclamo (Ya tengo mi código)</span><span class="mono">'+esc(accesoOf(b))+'</span></div>'
       + '</div>'
       + '<div class="qr-wrap" style="margin-top:14px"><div class="qrbox" id="qrA-'+b.slug+'" style="width:132px"></div><span class="cap">QR de este negocio → su página de tarjetas<br><span class="mono">'+esc(fullUrl(cardsRoute(b)))+'</span></span></div>'
       + '<div class="btn-row">'
@@ -2770,6 +2904,7 @@ async function router(){
       await renderAdmin();
     }
     else if(mod==="entrar"){ renderUnifiedLogin(); }
+    else if(mod==="reclamar"){ renderReclamar(); }
     else if(mod==="registro-negocio" || mod==="registro-barbero"){ await renderRegistroBarbero(); }
     else if(mod==="portal"){ if(parts[1]) await renderPortal(parts[1]); else await renderPortalHome(); }
     else if(mod==="tarjeta"){ if(parts[1] && parts[2]) await renderCard(parts[1],parts[2]); else if(parts[1]) await renderCardsHome(parts[1]); else await renderCardsHome(); }
