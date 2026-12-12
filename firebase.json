@@ -1,1 +1,1 @@
-{"hosting":{"headers":[{"headers":[{"key":"Cache-Control","value":"no-cache"}],"source":"**/*.html"}],"ignore":["firebase.json","firebase-debug.log","**/.*","**/node_modules/**"],"public":".","site":"tarjetas-fidelidad-pro"}}
+{"hosting": {"headers": [{"headers": [{"key": "Cache-Control", "value": "no-cache"}], "source": "**/*.html"}], "ignore": ["firebase.json", "firebase-debug.log", "**/.*", "**/node_modules/**"], "public": ".", "site": "clubnexo"}}
