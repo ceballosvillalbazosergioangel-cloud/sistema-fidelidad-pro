@@ -2830,28 +2830,36 @@ async function renderCardsHome(slug){
     return;
   }
   if(isOwner){
+    /* Vista del dueño (módulo 03): solo lectura. Los clientes se dan de
+       alta solos escaneando el QR de cada negocio y sellar/canjear es
+       trabajo del portal del negocio, así que aquí no hay formularios
+       ni acciones: solo el resumen plegable por negocio. */
     SHOPS = await listShops();
     if(seq !== ROUTER_SEQ) return;
     ALLCLIENTS = await getAllClients(SHOPS);
     if(seq !== ROUTER_SEQ) return;
-    var h2='<div class="hero"><h2>Tarjetas de <em>los clientes</em></h2><p>La página que abre el cliente del negocio al escanear el QR del mostrador: se registra, guarda su código y desde ahí ve sus sellos, su progreso y su premio. Sin descargar ninguna app.</p></div>';
+    var h2='<div class="hero" style="padding-bottom:6px"><h2>Tarjetas</h2>'
+      + '<p class="note" style="margin-top:8px">' + ALLCLIENTS.length + ' tarjeta' + (ALLCLIENTS.length === 1 ? '' : 's') + ' en ' + SHOPS.length + ' negocio' + (SHOPS.length === 1 ? '' : 's') + ' · Solo lectura</p></div>';
+    if(!SHOPS.length) h2 += '<div class="empty">Aún no hay negocios.</div>';
     SHOPS.forEach(function(b){
-      var cs=clientsOf(b.slug);
-      h2 += '<div class="sec-head"><h3 style="color:'+b.color+'">'+esc(b.nombre)+' · '+esc(tipoLabel(b))+'</h3><p>Ruta: '+esc(fullUrl(cardsRoute(b)))+' · '+cs.length+' tarjetas</p></div>'
-        + '<form class="card" data-newcard="'+b.slug+'" style="margin-bottom:12px"><div class="sec-head" style="margin:0"><h3 style="font-size:1rem">Registrarme y crear mi tarjeta</h3></div>'
-        + '<div class="form-grid c2"><label class="f">Mi nombre<input required name="nombre" placeholder="Nombre completo"></label><label class="f">Mi correo<input required type="email" name="email" placeholder="tu@correo.com" autocomplete="email"></label><label class="f">Mi teléfono<input name="tel" placeholder="55 0000 0000"></label></div>'
-        + '<div class="btn-row"><button class="btn primary" type="submit">Crear mi tarjeta</button></div></form>'
-        + '<div class="grid cols2">';
-      if(!cs.length) h2+='<div class="empty">Aún no hay tarjetas en este negocio.</div>';
+      var cs=clientsOf(b.slug).slice().sort(function(x, y){ return String(x.nombre || "").localeCompare(String(y.nombre || ""), "es"); });
+      var key = "cards:" + b.slug;
+      h2 += '<div class="acc sec' + (accIsOpen(key, false) ? " open" : "") + '" style="margin-top:12px">'
+        + accHead(key, false, '<span class="dot" style="background:' + esc(b.color || "#0b6bff") + ';margin-top:0"></span><span class="acc-titles"><span class="acc-title">' + esc(b.nombre) + '</span><span class="acc-sub">' + esc(tipoLabel(b)) + '</span></span><span class="acc-sum"><span class="pill" style="background:var(--surface2)">' + cs.length + ' tarjeta' + (cs.length === 1 ? '' : 's') + '</span></span>')
+        + '<div class="acc-body"><div class="card">';
+      if(!cs.length) h2 += '<div class="empty">Aún no hay tarjetas en este negocio.</div>';
       cs.forEach(function(c){
-        h2 += '<article class="card"><div class="top"><div><p class="biz-name">'+esc(c.nombre)+'</p><p class="biz-meta mono">'+c.codigo+' · '+esc(c.tel)+'</p></div><span class="pill" style="background:var(--surface2)">'+c.sellos+'/'+b.regla+' sellos</span></div>'
-          + stampsHTML(c,b) + clientAlerts(c,b)
-          + '<div class="btn-row"><a class="btn primary small" href="'+cardRoute(c)+'">Abrir mi tarjeta</a><button class="btn small" data-copy="'+esc(qrTextCard(c))+'">Copiar mi enlace + código</button><button class="btn small danger" data-delclient="'+c.codigo+'" data-slug="'+b.slug+'" data-nombre="'+esc(c.nombre)+'">Eliminar</button></div></article>';
+        var premioListo = (c.sellos || 0) >= b.regla;
+        h2 += '<div class="svc"><span><b>' + esc(c.nombre) + '</b> <span class="note mono">' + esc(c.codigo) + '</span></span>'
+          + '<span style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;justify-content:flex-end">'
+          + (premioListo ? '<span class="pill" style="background:var(--brass);color:#fff">Premio listo</span>' : '')
+          + '<span class="pr">' + (c.sellos || 0) + '/' + b.regla + ' sellos</span>'
+          + '<span class="note">' + (c.visitas || 0) + ' visita' + ((c.visitas || 0) === 1 ? '' : 's') + '</span></span></div>';
       });
-      h2 += '</div>';
+      h2 += '</div></div></div>';
     });
     document.getElementById("app").innerHTML=h2;
-    bindCardsHome();
+    bindAccToggles();
     return;
   }
   if(myRole === "barber"){
